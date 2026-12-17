@@ -10,7 +10,7 @@ Example, 400 m at 2:00 (5:00/km): the countdown starts at 0:25 to hit 100 m at 0
 | **B. Phone app** | The web app as an installable app (PWA) that works offline, controlled by your watch or headphone media buttons | Done, see [docs/PWA.md](docs/PWA.md) |
 | **C. Strava** | A `.tcx` file (laps, heart rate, GPS snapped to your lane) to upload at strava.com/upload. Automatic upload needs a paid Strava API subscription, so it's manual | Done via the watch app, see [docs/WATCH-APP.md](docs/WATCH-APP.md) |
 | **D. Amazfit watch** | Zepp OS workout extension for the Amazfit Balance: buzzes the cues on your wrist inside the watch's own Track Run or Outdoor Run | In use (0.3.1), see [docs/WATCH.md](docs/WATCH.md) |
-| **E. Watch app** | Standalone Zepp OS app: cues, button control, records GPS and heart rate for the `.tcx` | Built and tested in simulation; needs its own App ID to install, see [docs/WATCH-APP.md](docs/WATCH-APP.md) |
+| **E. Watch app** | Standalone Zepp OS app: cues, button control, records GPS and heart rate for the `.tcx` | Built (App ID 1142153); first on-watch test pending, see [docs/WATCH-APP.md](docs/WATCH-APP.md) |
 
 ## Use it
 
