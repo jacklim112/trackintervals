@@ -62,7 +62,7 @@ function lane2(d) {
   d -= B; return toLatLon(-STR / 2 + d, -R2)
 }
 
-async function boot({ settings = {}, code = '2x400@2:00r1:00', phone = true, carry } = {}) {
+async function boot({ settings = {}, code = '2x400@2:00r1:00', phone = true, carry, gpsLock = true } = {}) {
   const clock = { now: carry ? carry.clock.now : 1_700_000_000_000 }
   const page = await load(join(APP, 'page/index.js'), clock)
   const side = await load(join(APP, 'app-side/index.js'), clock)
@@ -103,6 +103,12 @@ async function boot({ settings = {}, code = '2x400@2:00r1:00', phone = true, car
   w.tap = btn => { const b = sim.widgets.find(x => x.type === 'BUTTON' && x.visible && x.text === btn); if (!b) throw new Error(`no visible button ${btn}`); b.click_func() }
   w.text = name => w.page.state.w[name].text
   w.buzzKinds = since => sim.buzzes.filter(b => b.at >= since).map(b => [b.at - since, JSON.stringify(b.pattern)])
+  if (gpsLock && !carry) { // stand still with a GPS lock before the test, as on a real start line
+    w.gpsFn = () => [1.3, 103.8]
+    w.run(5000)
+    w.gpsFn = () => null
+    sim.buzzes.length = 0
+  }
   return w
 }
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)) }
@@ -514,4 +520,32 @@ test('lap during a rep ends it now and starts the rest; on the last rep, the coo
   w.press('SELECT'); assert.equal(w.page.state.runner.paused, true)
   w.press('SHORTCUT')
   assert.equal(w.page.state.phase, 'cdPrompt')
+})
+
+test('waits for a GPS lock before starting: searching, then ready with one buzz; a second press starts without it', async () => {
+  const w = await boot({ gpsLock: false })
+  w.run(200)
+  assert.equal(w.text('phase'), 'Finding GPS…')
+  assert.equal(w.page.state.w.start.text, 'GPS…')
+  w.press('SELECT')
+  assert.equal(w.page.state.phase, 'idle', 'not started without GPS')
+  assert.equal(w.text('phase'), 'No GPS yet · press again to go')
+  w.run(5000)
+  w.press('SELECT')
+  assert.equal(w.page.state.phase, 'idle', 'the second press has to come soon after')
+  w.gpsFn = () => [1.3, 103.8]
+  const t = w.clock.now
+  w.run(6000)
+  assert.equal(w.text('phase'), 'GPS ready ✓ · top to start')
+  assert.equal(w.page.state.w.start.text, 'START')
+  assert.equal(w.buzzKinds(t).filter(b => b[1] === COUNT).length, 1, 'one buzz on lock')
+  w.press('SELECT')
+  assert.equal(w.page.state.phase, 'warmup')
+})
+
+test('no GPS: two presses start anyway', async () => {
+  const w = await boot({ gpsLock: false })
+  w.run(200)
+  w.press('SELECT'); w.run(500); w.press('SELECT')
+  assert.equal(w.page.state.phase, 'warmup')
 })

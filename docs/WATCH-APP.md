@@ -15,11 +15,17 @@ The workout extension ([WATCH.md](WATCH.md)) stays as the fallback. Use it when 
 - Uploading for you through the Strava API would need a paid Strava subscription on the developer's side (since June 2026). Manual upload at strava.com/upload is free.
 - **Don't run a native workout at the same time.** The workout takes the screen and the app stops when it isn't shown. To get Zepp's own recording as well, use the extension inside Track Run instead.
 
+## GPS lock before the start
+
+With recording on, the start screen waits for a GPS lock, like Zepp's own workouts. While it searches, an amber arc spins round the edge, the screen says "Finding GPS…" and the button reads **GPS…**. Once the watch has had steady fixes for a few seconds, the ring turns full green, the screen says "GPS ready ✓", the button reads **START**, and the watch buzzes once. Stand outside with a clear sky; it usually takes 10–60 s.
+
+To start without GPS (indoors, or if you're in a hurry), press the top button twice within 4 s. With recording off there's no wait.
+
 ## Buttons
 
 | Button | Idle | Warm-up / cool-down | Rep | Rest |
 |---|---|---|---|---|
-| **Top** (Play / Pause) | Start the session | Pause / resume the clock | Pause / resume the pacer | Pause / resume |
+| **Top** (Play / Pause) | Start the session (once GPS is locked; twice to start without it) | Pause / resume the clock | Pause / resume the pacer | Pause / resume |
 | **Bottom** (Lap) | Watch's normal job | Warm-up: 3-2-1-GO into rep 1. Cool-down: finish | End the rep now (you're at the line early, or cutting it short): the rest starts from here. On the last rep: the cool-down prompt | Skip: 3-2-1-GO into the next rep |
 | **Hold top** | | End the session | End the session | End the session |
 

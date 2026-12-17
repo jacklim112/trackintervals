@@ -102,6 +102,8 @@ function sensorsStop() {
   safe(() => hrs.offCurrentChange(onHr))
 }
 const gpsReady = () => fix.at && Date.now() - fix.at < 5000
+/* A secure lock, like the native workouts wait for: a fresh fix and at least 4 fixes in the last 6 s. */
+const gpsLocked = () => gpsReady() && fixes.filter(f => Date.now() - f.at <= 6000).length >= 4
 const heartRate = () => { const v = safe(() => hrs.getCurrent()); return typeof v === 'number' && v > 0 && v < 250 ? Math.round(v) : 0 }
 /* Live pace from the last ~8 s of GPS, in seconds per km (null when standing or no GPS). */
 function livePace() {
@@ -386,8 +388,19 @@ Page(
 
     /* Top button: start / pause / resume; on the done screen, send again or a new session. */
     play() {
-      const st = this.state
-      if (st.phase === 'idle') return this.begin()
+      const st = this.state, now = Date.now()
+      if (st.phase === 'idle') {
+        // wait for a GPS lock first, like the native workouts; a second press starts anyway
+        if (this.opt('record') && !gpsLocked() && !(st.noGpsAt && now - st.noGpsAt < 4000)) {
+          st.noGpsAt = now
+          buzz('tick')
+          st.note = { text: 'No GPS yet · press again to go', until: now + 4000 }
+          this.render()
+          return
+        }
+        st.noGpsAt = 0
+        return this.begin()
+      }
       if (st.phase === 'done') {
         if (st.send && !st.send.ok && !st.send.busy) return this.sendRun()
         return this.reset()
@@ -687,11 +700,11 @@ Page(
     },
     setLabel(wd, text) { if (wd._label !== text) { wd._label = text; wd.setProperty(prop.TEXT, text) } },
     setVis(wd, on) { on = !!on; if (wd._vis !== on) { wd._vis = on; wd.setProperty(prop.VISIBLE, on) } },
-    setRing(p, color) {
-      const ring = this.state.w.ring, end = Math.round(-90 + Math.max(0, Math.min(1, p)) * 360)
-      if (ring._end === end && ring._color === color) return
-      ring._end = end; ring._color = color
-      ring.setProperty(prop.MORE, { start_angle: -90, end_angle: end, color })
+    setRing(p, color, start = -90) {
+      const ring = this.state.w.ring, end = Math.round(start + Math.max(0, Math.min(1, p)) * 360)
+      if (ring._end === end && ring._color === color && ring._start === start) return
+      ring._end = end; ring._color = color; ring._start = start
+      ring.setProperty(prop.MORE, { start_angle: start, end_angle: end, color })
     },
     buttons(mode, a, b) { // mode 'one' (a = big button text) | 'two' (a = left, b = right; b null hides right)
       const W = this.state.w
@@ -767,10 +780,15 @@ Page(
       this.setText(st.w.tip, st.phase === 'idle' && dndOff() ? 'Tip: turn on Do Not Disturb' : '')
       if (st.phase === 'idle') {
         const shortShape = d.shape.length <= 14
-        this.texts('TRACK PACER', st.error || note || (!this.opt('record') || gpsReady() ? 'Top button to start' : 'Finding GPS · top to start'), st.error ? C.red : C.pacer,
+        const rec = this.opt('record'), locked = !rec || gpsLocked()
+        if (rec && locked && !st.gpsLockBuzzed) { st.gpsLockBuzzed = true; buzz('count') } // one buzz when GPS locks
+        if (rec && !gpsReady()) st.gpsLockBuzzed = false
+        const status = !rec ? 'Top button to start' : locked ? 'GPS ready ✓ · top to start' : 'Finding GPS…'
+        this.texts('TRACK PACER', st.error || note || status, st.error ? C.red : note ? C.pacer : locked ? C.pacer : C.rest,
           shortShape ? d.shape.replace(' m', '') : '', C.ink, shortShape ? d.pace : d.shape, shortShape ? `${d.total} · ${L}` : `${d.pace} · ${L}`)
-        this.setRing(0, C.pacer)
-        this.buttons('one', 'START')
+        if (locked) this.setRing(rec ? 1 : 0, C.pacer)
+        else this.setRing(0.2, C.rest, Math.round((now / 5) % 360) - 90) // spinning while it searches
+        this.buttons('one', locked ? 'START' : 'GPS…')
         return
       }
       if (st.phase === 'done') {

@@ -133,7 +133,7 @@ AppSettingsPage({
 
       card([
         h('On the watch'),
-        note('Top button: start, pause and resume. Hold it to end the session.'),
+        note('Top button: start (it waits for a GPS lock; press twice to go without), pause and resume. Hold it to end the session.'),
         note('Bottom button (Lap): warm-up → 3-2-1-GO into rep 1; in a rep, end it now (rest starts); in a rest, skip it; then cool-down, then finish.'),
         note('Swipe up or down: heart rate & live pace, and settings (lane, workout, warm-up, cool-down, recording).'),
         note('Changes here reach the watch the next time Track Pacer Run opens with the phone connected. A workout or lane chosen on the watch is kept until you change that setting here.'),
