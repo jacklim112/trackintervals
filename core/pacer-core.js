@@ -232,6 +232,8 @@ export function createRunner(blocks, settings = {}) {
     R.paused = true
   }
   R.resume = now => { R.last = now; R.paused = false }
+  /* Leave out `ms` of time that has not been ticked yet (a pause noticed only afterwards). */
+  R.skipTime = ms => { if (!R.paused) R.last += ms }
   R.current = () => segs[R.i]
 
   /* Skip the rest / lead-in: start a countdown now, `len` seconds (default countLen);

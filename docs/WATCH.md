@@ -87,7 +87,9 @@ An extension can't see the watch buttons, laps or training-template steps. It ca
 
 If you leave the workout running through a rest, the rest counts down into the next rep as usual (5-4-3-2-1, GO).
 
-The pause is noticed about a second late and the resume up to a second late. Track Pacer allows for both, so a paused rep picks up exactly where it stopped. After a resume, the 3-2-1 gives you time to go.
+Pausing usually switches the watch to its own pause screen, and Zepp freezes the Track Pacer page while it isn't showing. That's fine: when you come back, Track Pacer sees that the workout clock fell behind real time and handles the pause then, within about a second. A paused rep picks up exactly where it stopped. After a resume, the 3-2-1 gives you time to go.
+
+The warm-up screen shows `Workout 5:03 · paused 0:20`: the workout clock and the total time the workout has been paused. If *paused* doesn't go up after you pause and resume, your watch's workout clock doesn't stop for pauses, and the watch buttons can't drive Track Pacer.
 
 ### A session
 

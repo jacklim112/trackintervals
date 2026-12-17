@@ -350,3 +350,82 @@ test('cool-down off: the session simply ends', async () => {
   w.run(10_000 + 12 * 120_000 + 11 * 60_000 + 1000)
   assert.equal(w.text('phase'), 'Nice work')
 })
+
+/* ---------- pauses while the page is frozen (the watch shows its own pause screen) ---------- */
+function frozenPause(w, ms, backAfterResume = 300) {
+  w.timers.forEach(t => (t.on = false))
+  w.sim.pauseWorkout()
+  w.sim.now += ms
+  w.sim.resumeWorkout()
+  w.sim.now += backAfterResume // the watch returns to our page a moment after resuming
+  w.timers.forEach(t => { t.on = true; t.next = 0 })
+}
+
+test('frozen pause in the warm-up: resume gives 3-2-1-GO into rep 1', async () => {
+  const w = await warmedUp()
+  assert.match(w.text('line2'), /^Workout (4:59|5:00) · paused 0:00$/)
+  frozenPause(w, 20_000)
+  const back = w.sim.now
+  w.run(1500)
+  const first = w.sim.buzzes[0].at
+  assert.ok(first - back <= 1100, 'noticed within about a second of coming back')
+  w.run(4000)
+  near(relBuzz(w, first), [0, 1, 2, 3])
+  assert.equal(w.text('top'), 'REP 1/12 · 400 m')
+})
+
+test('frozen pause in a rep: the pacer picks up exactly where it stopped', async () => {
+  const w = await warmedUp()
+  w.W().start.click_func()
+  const go = w.sim.now + 10_000
+  w.run(10_000 + 20_000) // 20 s into rep 1
+  const n = w.sim.buzzes.length
+  frozenPause(w, 15_000, 400)
+  w.run(1000)
+  assert.equal(w.sim.buzzes.length, n, 'no burst of missed cues')
+  w.run(15_000)
+  const mark = w.sim.buzzes.filter(b => b.at > go + 20_000)[5]
+  const late = (mark.at - go) / 1000 - 30
+  assert.ok(Math.abs(late - 15) <= 0.15, `mark ${late.toFixed(2)} s late, paused 15 s`)
+})
+
+test('frozen pause in a rest, resumed early: 3-2-1-GO into the next rep', async () => {
+  const w = await warmedUp()
+  w.W().start.click_func()
+  w.run(10_000 + 120_000 + 2_000)
+  const n = w.sim.buzzes.length
+  frozenPause(w, 30_000)
+  const back = w.sim.now
+  w.run(5300)
+  const first = w.sim.buzzes[n].at
+  assert.ok(first - back <= 1100)
+  near(relBuzz(w, first), [0, 1, 2, 3])
+  assert.equal(w.text('top'), 'REP 2/12 · 400 m')
+  assert.match(w.text('phase'), /^RUN/)
+})
+
+test('frozen pause that outlasts the rest: no late burst, then 3-2-1-GO on resume', async () => {
+  const w = await warmedUp()
+  w.W().start.click_func()
+  w.run(10_000 + 120_000 + 2_000)
+  const n = w.sim.buzzes.length
+  frozenPause(w, 90_000)
+  w.run(5300)
+  const fresh = w.sim.buzzes.slice(n)
+  near(fresh.map(b => (b.at - fresh[0].at) / 1000), [0, 1, 2, 3]) // just 3-2-1-GO, no missed rest cues
+  assert.equal(w.text('top'), 'REP 2/12 · 400 m')
+})
+
+test('swiping to another page without pausing is not mistaken for a pause', async () => {
+  const w = await warmedUp()
+  w.W().start.click_func()
+  w.run(10_000 + 5_000)
+  w.timers.forEach(t => (t.on = false))
+  w.sim.now += 7_300
+  w.timers.forEach(t => { t.on = true; t.next = 0 })
+  w.run(20_000)
+  // 100 m mark still at 30 s after GO
+  const go = w.sim.buzzes.find(b => b.pattern.length === 1 && b.pattern[0].duration === 800).at
+  const mark = w.sim.buzzes.filter(b => b.at > go + 20_000)[5]
+  assert.ok(Math.abs((mark.at - go) / 1000 - 30) <= 0.15)
+})

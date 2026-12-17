@@ -6,8 +6,8 @@
     "appType": "app",
     "extType": "workout",
     "version": {
-      "code": 3,
-      "name": "0.3.0"
+      "code": 4,
+      "name": "0.3.1"
     },
     "icon": "icon.png",
     "vender": "trackintervals",

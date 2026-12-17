@@ -89,9 +89,13 @@ const AUTO_JOIN_MAX_S = 60
 const GO_COUNT = 3 // countdown after a resume (a resume is only seen up to ~1 s late)
 const PAUSED_AFTER_MS = 1300 // workout clock not ticking this long = paused
 
-/* Watches the workout's net clock and reports start / pause / resume. */
+/* Watches the workout's net clock and reports start / pause / resume.
+   Pausing usually takes the watch to its own pause screen, and Zepp freezes this page
+   while it is not showing, so a pause is often not seen while it happens. It is still
+   caught afterwards: the workout clock is then behind real time by the length of the
+   pause (on.gap). */
 function createWorkoutMonitor(on) {
-  const M = { sec: null, lastTickAt: 0, paused: false, started: false, busy: false, lastPoll: 0, firstAt: 0 }
+  const M = { sec: null, lastTickAt: 0, paused: false, started: false, busy: false, lastPoll: 0, firstAt: 0, lastReadAt: 0, refine: null, goAt: null }
   M.poll = now => {
     if (M.busy || now - M.lastPoll < 100) return
     M.lastPoll = now; M.busy = true
@@ -99,17 +103,34 @@ function createWorkoutMonitor(on) {
   }
   M.update = (sec, t) => {
     if (sec == null) return
-    const prev = M.sec
-    M.sec = sec
+    const prev = M.sec, readGap = t - M.lastReadAt
+    M.sec = sec; M.lastReadAt = t
     if (sec <= 0) { M.started = false; M.paused = false; return }
     if (prev == null || prev <= 0) {
       // first sight of a running clock; wait for it to tick so the start is exact
       if (!M.started) { M.started = 'pending'; M.firstAt = t; M.lastTickAt = t }
-      if (prev === 0 && sec > 0) { M.started = true; M.lastTickAt = t; on.start(t - sec * 1000, sec) }
+      if (prev === 0 && sec > 0) { M.started = true; M.lastTickAt = t; M.goAt = t - sec * 1000; on.start(M.goAt, sec) }
       return
     }
     if (sec !== prev) {
-      if (M.started === 'pending') { M.started = true; M.lastTickAt = t; on.start(t - sec * 1000, sec); return }
+      if (M.started === 'pending') { M.started = true; M.lastTickAt = t; M.goAt = t - sec * 1000; on.start(M.goAt, sec); return }
+      const precise = readGap <= 250 // we saw this tick happen (to within one poll)
+      if (M.started === true && !M.paused) {
+        const unseen = (t - M.lastTickAt) - (sec - prev) * 1000
+        if (unseen > PAUSED_AFTER_MS) {
+          // the clock stood still while we weren't watching: a pause that has already ended
+          const approx = Math.max(0, unseen - (precise ? 0 : 500))
+          M.refine = precise ? null : { from: M.lastTickAt, prevSec: prev, approx, until: t + 5000 }
+          M.lastTickAt = t
+          on.gap(approx, t)
+          return
+        }
+      }
+      if (M.refine && precise) {
+        const exact = (t - M.refine.from) - (sec - M.refine.prevSec) * 1000
+        on.gapRefine(exact - M.refine.approx)
+        M.refine = null
+      } else if (M.refine && t > M.refine.until) M.refine = null
       M.lastTickAt = t
       if (M.paused) { on.resume(t); M.paused = false }
       return
@@ -123,6 +144,7 @@ function createWorkoutMonitor(on) {
     }
   }
   M.running = () => M.started === true && !M.paused
+  M.pausedTotal = now => (M.goAt == null || M.sec == null ? null : Math.max(0, (M.lastTickAt - M.goAt) / 1000 - M.sec))
   return M
 }
 
@@ -155,6 +177,8 @@ DataWidget(
         start: (at, sec) => this.onWorkoutStart(at, sec),
         pause: (now, at) => this.onWorkoutPause(now, at),
         resume: now => this.onWorkoutResume(now),
+        gap: (ms, now) => this.onWorkoutGap(ms, now),
+        gapRefine: delta => this.onGapRefine(delta),
       })
       // Ask the phone (Zepp app) for the latest workout code. Works without the phone too.
       this.request({ method: 'GET_WORKOUT' })
@@ -274,6 +298,32 @@ DataWidget(
       this.render()
     },
 
+    // A pause that ended while this page was frozen (the watch showed its pause screen).
+    onWorkoutGap(ms, now) {
+      const st = this.state, R = st.runner
+      st.gapShift = null
+      if (st.phase === 'warmup') return this.startIntervals(now, GO_COUNT)
+      if (st.phase === 'cdPrompt') return this.startCooldown()
+      if (st.phase !== 'intervals' || !R || R.done) return
+      const s = R.current()
+      if (s.type === 'rest') {
+        st.wPaused = true // rest kept counting; if it ran out, it is held, not started
+        this.handle(R.tick(now))
+        if (R.current().type === 'rest') R.goNow(now, GO_COUNT)
+        st.wPaused = false
+      } else if (!R.paused) {
+        R.skipTime(ms) // the pacer stops for as long as the workout did
+        st.gapShift = ms
+      }
+      this.handle(R.tick(now))
+      this.render()
+    },
+    onGapRefine(delta) {
+      const st = this.state, R = st.runner
+      if (st.gapShift != null && R && !R.done && R.current().type !== 'rest') R.skipTime(delta)
+      st.gapShift = null
+    },
+
     /* ---------- session ---------- */
     startIntervals(at, goIn) {
       const st = this.state
@@ -327,10 +377,14 @@ DataWidget(
 
     loop() {
       const st = this.state, now = Date.now()
+      // after the page was frozen, wait for a fresh workout-clock reading before moving the pacer
+      if (st.lastLoop && now - st.lastLoop > 1000) st.frozeAt = now
+      st.lastLoop = now
       if (st.mon) st.mon.poll(now)
       if (st.phase === 'idle') return this.idleHint()
       const R = st.runner
-      if (st.phase === 'intervals' && R) {
+      const clockFresh = !st.frozeAt || !st.mon || st.mon.lastReadAt >= st.frozeAt
+      if (st.phase === 'intervals' && R && clockFresh) {
         this.handle(R.tick(now))
         if (now - st.lastGps > 1000) {
           st.lastGps = now
@@ -365,7 +419,8 @@ DataWidget(
         this.setText(W.phase, st.wPaused ? 'PAUSED: resume to start' : 'Then pause, resume at the line', st.wPaused ? C.rest : C.pacer)
         this.setText(W.big, fmt(since), C.ink)
         this.setText(W.line1, `Next ${d.shape}`, C.ink)
-        this.setText(W.line2, d.pace, C.dim)
+        const pt = st.mon && st.mon.pausedTotal(now)
+        this.setText(W.line2, pt == null ? d.pace : `Workout ${fmt(st.mon.sec)} · paused ${fmt(pt)}`, C.dim)
         this.setRing(0, C.pacer)
         this.buttons('start', 'START')
         return
