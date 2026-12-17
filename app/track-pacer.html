@@ -1,0 +1,1396 @@
+<title>Track Pacer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: plan screen = builder column + sticky track/summary column; run screen = one tall column, track on top, giant clock, thumb controls at the bottom. */
+:root {
+  --bg: #E9EEF2;
+  --surface: #FFFFFF;
+  --surface-2: #DCE4EA;
+  --ink: #0F1D28;
+  --ink-2: #4B5D6B;
+  --line: #C6D1DA;
+  --track: #B8452F;
+  --track-edge: #9C3826;
+  --infield: #3D8452;
+  --lane: rgba(255,255,255,.82);
+  --pacer: #008F7C;
+  --pacer-ink: #FFFFFF;
+  --pacer-soft: rgba(0,143,124,.14);
+  --warn: #B45309;
+  --danger: #B42318;
+  --shadow: 0 1px 2px rgba(15,29,40,.06), 0 8px 24px rgba(15,29,40,.06);
+  --f-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+  --f-body: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --r: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0A1520; --surface: #112130; --surface-2: #183044; --ink: #E7EEF3; --ink-2: #93A7B6; --line: #24394B;
+    --track: #A33F2C; --track-edge: #7E2F20; --infield: #1C4A30; --lane: rgba(255,255,255,.7);
+    --pacer: #3BE3C4; --pacer-ink: #04211C; --pacer-soft: rgba(59,227,196,.14);
+    --warn: #F5A524; --danger: #F97066; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0A1520; --surface: #112130; --surface-2: #183044; --ink: #E7EEF3; --ink-2: #93A7B6; --line: #24394B;
+  --track: #A33F2C; --track-edge: #7E2F20; --infield: #1C4A30; --lane: rgba(255,255,255,.7);
+  --pacer: #3BE3C4; --pacer-ink: #04211C; --pacer-soft: rgba(59,227,196,.14);
+  --warn: #F5A524; --danger: #F97066; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.25);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { min-height: 100%; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-tap-highlight-color: transparent;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--pacer); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: .01em; }
+.eyebrow { font-family: var(--f-display); font-weight: 600; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
+
+/* ---------- Plan view ---------- */
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 20px 120px; }
+.masthead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-block: 8px 20px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand svg { width: 46px; height: 28px; flex: none; }
+.brand h1 { font-size: 34px; font-weight: 800; text-transform: uppercase; line-height: 1; }
+.masthead p { margin: 6px 0 0; color: var(--ink-2); max-width: 52ch; }
+.plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start; }
+@media (max-width: 900px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } }
+.col-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; box-shadow: var(--shadow); min-width: 0; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.panel h2 { font-size: 22px; font-weight: 700; text-transform: uppercase; }
+.presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.preset { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 5px 11px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.preset:hover { border-color: var(--pacer); color: var(--ink); }
+
+.blocks { display: flex; flex-direction: column; gap: 14px; }
+.block { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--bg); display: flex; flex-direction: column; gap: 14px; }
+.block-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.block-tag { font-family: var(--f-display); font-weight: 700; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; background: var(--ink); color: var(--bg); padding: 3px 8px; border-radius: 5px; }
+.block-title { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-height: 1; }
+.block-title small { font-weight: 500; color: var(--ink-2); font-size: 18px; }
+.block-actions { margin-left: auto; display: flex; gap: 4px; }
+.link-btn { background: none; border: none; color: var(--ink-2); font-size: 13px; font-weight: 600; padding: 4px 6px; border-radius: 6px; }
+.link-btn:hover { color: var(--ink); background: var(--surface-2); }
+.link-btn.danger:hover { color: var(--danger); }
+.row { display: flex; gap: 14px 18px; flex-wrap: wrap; align-items: flex-start; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field.grow { flex: 1 1 260px; }
+.field > label, .field > .label { font-family: var(--f-display); font-weight: 600; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
+.stepper { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; height: 44px; }
+.stepper button { border: none; background: transparent; width: 40px; font-size: 18px; font-weight: 600; color: var(--ink-2); }
+.stepper button:hover { background: var(--surface-2); color: var(--ink); }
+.stepper button.wide { width: 50px; font-size: 13px; }
+.stepper input { width: 64px; border: none; border-inline: 1px solid var(--line); background: transparent; text-align: center; font-family: var(--f-display); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stepper input:focus { outline: none; background: var(--pacer-soft); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-width: 52px; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-family: var(--f-display); font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums; }
+.chip:hover { border-color: var(--ink-2); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.dist-custom { display: inline-flex; align-items: center; gap: 4px; height: 36px; border: 1px dashed var(--line); border-radius: 8px; padding: 0 8px; background: var(--surface); }
+.dist-custom input { width: 60px; border: none; background: transparent; font-family: var(--f-display); font-weight: 700; font-size: 17px; text-align: right; }
+.dist-custom input:focus { outline: none; }
+.dist-custom span { color: var(--ink-2); font-size: 14px; }
+.pace-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pace-input { width: 120px; height: 48px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: center; font-family: var(--f-display); font-weight: 800; font-size: 30px; font-variant-numeric: tabular-nums; }
+.pace-input:focus { outline: none; border-color: var(--pacer); box-shadow: 0 0 0 3px var(--pacer-soft); }
+.pace-input.bad { border-color: var(--danger); }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg button { border: none; background: transparent; padding: 7px 11px; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.conv { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.conv b { color: var(--ink); font-weight: 600; }
+.conv .err { color: var(--danger); font-weight: 600; }
+details.cues { border-top: 1px dashed var(--line); padding-top: 10px; }
+details.cues summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+details.cues summary:hover { color: var(--ink); }
+.table-scroll { overflow-x: auto; margin-top: 10px; }
+table.cue-table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cue-table th { text-align: left; font-family: var(--f-display); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: 12px; color: var(--ink-2); padding: 4px 10px 6px 0; border-bottom: 1px solid var(--line); }
+.cue-table td { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.cue-table td.mk { font-family: var(--f-display); font-weight: 700; font-size: 16px; }
+.cue-table td.mk.fin { color: var(--pacer); }
+.add-block { margin-top: 14px; width: 100%; border: 1.5px dashed var(--line); background: transparent; border-radius: 12px; padding: 14px; font-weight: 600; color: var(--ink-2); }
+.add-block:hover { border-color: var(--pacer); color: var(--ink); }
+.add-block small { display: block; font-weight: 400; font-size: 13px; }
+
+.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; }
+.toggles { display: flex; flex-wrap: wrap; gap: 6px; }
+.toggle { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px; color: var(--ink-2); }
+.toggle::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; }
+.toggle[aria-pressed="true"] { color: var(--ink); border-color: var(--pacer); background: var(--pacer-soft); }
+.toggle[aria-pressed="true"]::before { background: var(--pacer); border-color: var(--pacer); }
+.voice-sel { height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0 10px; max-width: 100%; font-size: 14px; }
+.pace-nudge { height: 48px; min-width: 52px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-weight: 700; font-size: 15px; color: var(--ink-2); }
+.pace-nudge:hover { color: var(--ink); border-color: var(--ink-2); }
+.lib-status { font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.lib-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
+.lib-status.cloud::before { background: var(--pacer); }
+.lib-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.lib-empty { font-size: 14px; color: var(--ink-2); padding: 12px; border: 1px dashed var(--line); border-radius: 10px; }
+.lib-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); flex-wrap: wrap; }
+.lib-row.current { border-color: var(--pacer); }
+.lib-main { flex: 1 1 180px; min-width: 0; }
+.lib-name { font-family: var(--f-display); font-weight: 700; font-size: 20px; line-height: 1.1; overflow-wrap: anywhere; }
+.lib-name .star { color: var(--pacer); }
+.lib-meta { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lib-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+.lib-acts .load { background: var(--ink); color: var(--bg); }
+.lib-acts .load:hover { background: var(--ink); color: var(--bg); opacity: .9; }
+.lib-acts .armed { background: var(--danger); color: #fff; }
+.save-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.save-row input { flex: 1 1 180px; min-width: 0; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0 12px; font-size: 16px; }
+.save-row input:focus { outline: none; border-color: var(--pacer); box-shadow: 0 0 0 3px var(--pacer-soft); }
+.save-row .btn { height: 44px; font-size: 17px; }
+.code-box { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--bg); }
+.code-box summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--ink-2); }
+.code-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+.code-out { flex: 1 1 200px; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 14px; padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); overflow-wrap: anywhere; user-select: all; }
+.code-row input { flex: 1 1 200px; min-width: 0; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0 12px; font-size: 16px; }
+.code-row .btn { height: 44px; font-size: 17px; }
+.hint { font-size: 13px; color: var(--ink-2); margin: 2px 0 0; }
+
+.col-side { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); min-width: 0; }
+@media (max-width: 900px) { .col-side { position: static; } }
+.side-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; }
+.track-wrap svg { display: block; width: 100%; height: auto; max-width: 100%; }
+.track-caption { font-size: 13px; color: var(--ink-2); text-align: center; margin-top: -4px; }
+.summary { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
+.stat .v { font-family: var(--f-display); font-weight: 700; font-size: 26px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.stat .k { font-size: 12px; color: var(--ink-2); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.timeline { display: flex; height: 22px; border-radius: 6px; overflow: hidden; gap: 1px; background: var(--surface-2); }
+.timeline div { min-width: 1px; }
+.timeline .t-rep { background: var(--pacer); }
+.timeline .t-rest { background: var(--surface-2); }
+.timeline .t-lead { background: var(--line); }
+.timeline-legend { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-top: -8px; font-variant-numeric: tabular-nums; }
+.start-row { display: flex; gap: 8px; }
+.btn { height: 52px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); padding: 0 16px; font-family: var(--f-display); font-weight: 700; font-size: 19px; letter-spacing: .04em; text-transform: uppercase; }
+.btn:hover { border-color: var(--ink-2); }
+.btn-primary { flex: 1; background: var(--pacer); color: var(--pacer-ink); border-color: var(--pacer); font-size: 22px; }
+.btn-primary:hover { filter: brightness(1.06); border-color: var(--pacer); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.mobile-start { display: none; }
+@media (max-width: 900px) {
+  .mobile-start { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; gap: 8px; align-items: center;
+    padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+    background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(0,0,0,.08); }
+  .mobile-start .ms-sum { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-2); line-height: 1.25; }
+  .mobile-start .ms-sum b { display: block; color: var(--ink); font-family: var(--f-display); font-size: 19px; }
+  .mobile-start .btn-primary { flex: none; padding: 0 22px; }
+}
+
+/* ---------- Run view ---------- */
+#runView { max-width: 640px; margin: 0 auto; padding-block: 10px 18px; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; gap: 10px; }
+.run-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.run-rep { font-family: var(--f-display); font-weight: 800; font-size: 26px; text-transform: uppercase; line-height: 1; }
+.run-rep span { color: var(--ink-2); font-weight: 600; }
+.run-block { font-size: 15px; color: var(--ink-2); font-weight: 600; }
+.pill { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); }
+.pill.on { color: var(--pacer); background: var(--pacer-soft); }
+.pill + .pill { margin-left: 0; }
+.phase { display: inline-flex; align-self: flex-start; font-family: var(--f-display); font-weight: 800; letter-spacing: .16em; font-size: 14px; text-transform: uppercase; padding: 4px 10px; border-radius: 6px; background: var(--pacer); color: var(--pacer-ink); }
+.phase.rest { background: var(--surface-2); color: var(--ink); }
+.phase.wait { background: var(--warn); color: #1B1206; }
+.phase.paused { background: var(--ink); color: var(--bg); }
+.run-track { position: relative; }
+.clock-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.clock { font-family: var(--f-display); font-weight: 800; font-size: clamp(72px, 24vw, 128px); line-height: .86; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.clock .tenth { font-size: .45em; color: var(--ink-2); }
+.clock-sub { font-size: 16px; color: var(--ink-2); font-weight: 600; padding-bottom: 6px; text-align: right; }
+.clock-sub b { display: block; color: var(--ink); font-family: var(--f-display); font-size: 26px; font-variant-numeric: tabular-nums; }
+.run-stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
+.run-stats .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.run-stats .stat .v { font-size: 30px; }
+.run-stats .stat .s { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-stats .stat.next { border-color: var(--pacer); }
+.sess-bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.sess-bar div { height: 100%; width: 0; background: var(--pacer); }
+.sess-legend { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-top: -4px; font-variant-numeric: tabular-nums; }
+.controls { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.controls .btn { height: 60px; }
+.controls .full { grid-column: 1 / -1; }
+.btn-end { color: var(--danger); }
+.btn-end.armed { background: var(--danger); color: #fff; border-color: var(--danger); }
+
+/* countdown */
+.infield-count { font-family: var(--f-display); font-weight: 800; fill: var(--ink); }
+.big-count { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--bg) 55%, transparent); }
+.big-count span { font-family: var(--f-display); font-weight: 800; font-size: min(70vw, 62vh); line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; animation: pop .9s ease-out forwards; }
+.big-count span.mark { font-size: min(30vw, 30vh); color: var(--pacer); }
+.big-count span.go { color: var(--pacer); }
+@keyframes pop { 0% { transform: scale(.82); opacity: 0; } 12% { transform: scale(1.04); opacity: 1; } 70% { opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+@keyframes glow { 0%,100% { r: 4.2; opacity: .3; } 50% { r: 6.2; opacity: .12; } }
+.dot-glow { animation: glow 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .big-count span { animation: none; } .dot-glow { animation: none; } }
+
+/* done */
+#doneView { max-width: 560px; margin: 0 auto; padding-block: 48px; display: flex; flex-direction: column; gap: 18px; }
+#doneView h2 { font-size: 54px; font-weight: 800; text-transform: uppercase; line-height: .95; }
+#doneView .summary { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+</style>
+
+<div id="planView">
+  <div class="wrap">
+    <header class="masthead">
+      <div>
+        <div class="brand">
+          <svg viewBox="0 0 46 28" aria-hidden="true"><rect x="2" y="2" width="42" height="24" rx="12" fill="none" stroke="var(--track)" stroke-width="4"/><circle cx="35" cy="24" r="3.2" fill="var(--pacer)"/></svg>
+          <h1>Track Pacer</h1>
+        </div>
+        <p>A ghost pacer on a 400 m track. You get a 5-4-3-2-1 countdown into every 100 m mark, so you know whether you're ahead of or behind your pace.</p>
+      </div>
+    </header>
+
+    <div class="plan-grid">
+      <div class="col-main">
+        <section class="panel" id="libPanel">
+          <div class="panel-head">
+            <h2>My workouts</h2>
+            <span class="lib-status" id="libStatus">Saved on this device</span>
+          </div>
+          <div class="lib-list" id="libList"></div>
+          <div class="save-row">
+            <input id="saveName" maxlength="60" placeholder="Name this session, e.g. Tuesday 12 × 400" aria-label="Workout name">
+            <button class="btn" id="saveBtn" type="button">Save</button>
+          </div>
+          <p class="hint" id="saveHint">Saves the session below plus your cue and rest settings. Star a workout to open it automatically next time.</p>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Session</h2>
+            <div class="presets" id="presets"></div>
+          </div>
+          <div class="blocks" id="blocks"></div>
+          <details class="code-box">
+            <summary>Workout code for the watch</summary>
+            <div class="code-row"><code id="codeOut" class="code-out"></code><button class="btn" id="codeCopy" type="button">Copy</button></div>
+            <div class="code-row"><input id="codeIn" placeholder="Paste a code, e.g. 12x400@2:00r1:00" aria-label="Workout code to load"><button class="btn" id="codeApply" type="button">Load</button></div>
+            <p class="hint" id="codeHint">Paste this into Track Pacer's settings in the Zepp app to run the same session on your Amazfit watch. Pace is per 400 m.</p>
+          </details>
+          <button class="add-block" id="addBlock" type="button">+ Add a block<small>Mix distances or paces in one session, e.g. 4 × 800 m then 4 × 400 m faster</small></button>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Cues &amp; rest</h2><button class="link-btn" id="testCues" type="button">Test cues ▸</button></div>
+          <div class="settings">
+            <div class="field">
+              <span class="label">Countdown signals</span>
+              <div class="toggles">
+                <button class="toggle" type="button" id="set-voice" data-set="voice">Voice</button>
+                <button class="toggle" type="button" id="set-beeps" data-set="beeps">Beeps</button>
+                <button class="toggle" type="button" id="set-vibrate" data-set="vibrate">Vibration</button>
+                <button class="toggle" type="button" id="set-big" data-set="bigNumbers">Big numbers</button>
+              </div>
+              <p class="hint">Vibration works in Android browsers only. iPhones don't support it.</p>
+            </div>
+            <div class="field">
+              <label for="voiceSel">Voice</label>
+              <select id="voiceSel" class="voice-sel"></select>
+              <p class="hint" id="voiceStatus"></p>
+            </div>
+            <div class="field">
+              <span class="label">Count into every</span>
+              <div class="seg" id="set-cueEvery" data-seg="cueEvery">
+                <button type="button" data-v="100">100 m</button><button type="button" data-v="200">200 m</button><button type="button" data-v="400">400 m</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">Countdown length</span>
+              <div class="seg" id="set-countLen" data-seg="countLen">
+                <button type="button" data-v="5">5 s</button><button type="button" data-v="3">3 s</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">After the rest</span>
+              <div class="seg" id="set-restMode" data-seg="restMode">
+                <button type="button" data-v="auto">Auto-start</button><button type="button" data-v="manual">Tap to start</button>
+              </div>
+              <p class="hint" id="restModeHint"></p>
+            </div>
+            <div class="field">
+              <span class="label">Get-ready time after Start</span>
+              <div class="seg" id="set-leadIn" data-seg="leadIn">
+                <button type="button" data-v="10">10 s</button><button type="button" data-v="20">20 s</button><button type="button" data-v="30">30 s</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="col-side">
+        <div class="side-card">
+          <div class="eyebrow">Lane 1 · reps finish on the finish line</div>
+          <div class="track-wrap" id="planTrack"></div>
+          <div class="track-caption" id="planTrackCap"></div>
+          <div class="summary" id="summary"></div>
+          <div class="timeline" id="timeline"></div>
+          <div class="timeline-legend"><span>Start</span><span id="tlEnd"></span></div>
+          <div class="start-row">
+            <button class="btn" id="previewBtn" type="button" title="Run the whole session 10 times faster to hear the cues">Preview 10×</button>
+            <button class="btn btn-primary" id="startBtn" type="button">Start session</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <div class="mobile-start">
+    <div class="ms-sum" id="msSum"></div>
+    <button class="btn" id="previewBtn2" type="button">10×</button>
+    <button class="btn btn-primary" id="startBtn2" type="button">Start</button>
+  </div>
+</div>
+
+<div id="runView" hidden>
+  <div class="run-top">
+    <div class="run-rep" id="runRep">Rep 1 <span>/ 12</span></div>
+    <div class="run-block" id="runBlock"></div>
+    <span class="pill" id="previewPill" hidden>Preview 10×</span>
+    <span class="pill" id="lockPill">Screen lock</span>
+  </div>
+  <div class="phase" id="phase">Run</div>
+  <div class="run-track track-wrap" id="runTrack"></div>
+  <div class="clock-row">
+    <div class="clock" id="clock">0:00</div>
+    <div class="clock-sub" id="clockSub"></div>
+  </div>
+  <div class="run-stats">
+    <div class="stat"><div class="k" id="st1k">Ghost at</div><div class="v" id="st1v">0 m</div><div class="s" id="st1s"></div></div>
+    <div class="stat next"><div class="k" id="st2k">Next mark</div><div class="v" id="st2v"></div><div class="s" id="st2s"></div></div>
+    <div class="stat"><div class="k" id="st3k">Lap</div><div class="v" id="st3v"></div><div class="s" id="st3s"></div></div>
+  </div>
+  <div class="sess-bar"><div id="sessBar"></div></div>
+  <div class="sess-legend"><span id="sessDone"></span><span id="sessLeft"></span></div>
+  <div class="controls" id="controls">
+    <button class="btn" id="pauseBtn" type="button">Pause</button>
+    <button class="btn" id="plusBtn" type="button">+15 s rest</button>
+    <button class="btn btn-primary full" id="goBtn" type="button">Start now</button>
+    <button class="btn btn-end full" id="endBtn" type="button">End session</button>
+  </div>
+</div>
+
+<div id="doneView" hidden>
+  <div class="eyebrow">Session complete</div>
+  <h2 id="doneTitle">Nice work.</h2>
+  <div class="summary" id="doneSummary"></div>
+  <button class="btn btn-primary" id="backBtn" type="button">Back to plan</button>
+</div>
+
+<div class="big-count" id="bigCount" hidden><span id="bigCountText"></span></div>
+
+<script>
+(() => {
+'use strict';
+/* ================= utilities ================= */
+const $ = (s, el = document) => el.querySelector(s);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function parseTime(str) {
+  str = String(str).trim().replace(/[,]/g, '.').replace(/[’'′]/g, ':');
+  if (!str) return NaN;
+  const parts = str.split(':');
+  if (parts.length > 3) return NaN;
+  let t = 0;
+  for (const p of parts) { if (p === '' || isNaN(+p)) return NaN; t = t * 60 + +p; }
+  return t;
+}
+function fmt(sec, dec = 0) {
+  if (!isFinite(sec)) return '–';
+  const f = Math.pow(10, dec);
+  let tot = Math.round(Math.abs(sec) * f) / f;
+  const h = Math.floor(tot / 3600); tot -= h * 3600;
+  const m = Math.floor(tot / 60); const s = tot - m * 60;
+  let ss = s.toFixed(dec); if (s < 10) ss = '0' + ss;
+  return (sec < 0 ? '-' : '') + (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + ss;
+}
+const fmtPace = sec => fmt(sec, Math.abs(sec * 10 - Math.round(sec) * 10) > 0.05 ? 1 : 0);
+const fmtSplit = sec => (Math.round(sec * 10) / 10).toFixed(1) + ' s';
+
+/* ================= state ================= */
+const KEY = 'trackpacer.v1';
+let uid = 1;
+/* Defaults: 2:00 per 400 m (5:00/km), shown per 400 m. Rest is 1:00 after reps under 800 m, 2:00 after 800 m and longer. */
+const DEF_PACE = 300;
+const restFor = dist => dist >= 800 ? 120 : 60;
+const mkBlock = (o = {}) => {
+  const dist = o.dist || 400;
+  return Object.assign({ id: uid++, reps: 12, dist, pace: DEF_PACE, unit: 'lap', rest: restFor(dist), restAfter: restFor(dist) }, o);
+};
+// Change distance; rests still on the old default follow the new distance, custom rests are kept
+function setDist(b, dist) {
+  if (b.rest === restFor(b.dist)) b.rest = restFor(dist);
+  if (b.restAfter === restFor(b.dist)) b.restAfter = restFor(dist);
+  b.dist = dist;
+}
+const DEFAULT_SETTINGS = { voice: true, beeps: true, vibrate: true, bigNumbers: true, voiceURI: '', cueEvery: 100, countLen: 5, restMode: 'auto', leadIn: 10 };
+const PRESETS = [
+  { name: '12 × 400', blocks: [{ reps: 12, dist: 400 }] },
+  { name: '6 × 800', blocks: [{ reps: 6, dist: 800 }] },
+  { name: '4 × 1200', blocks: [{ reps: 4, dist: 1200 }] },
+  { name: 'Ladder', blocks: [{ reps: 1, dist: 400 }, { reps: 1, dist: 800 }, { reps: 2, dist: 1200 }, { reps: 1, dist: 800 }, { reps: 1, dist: 400 }] },
+  { name: 'Cut-down 800s', blocks: [{ reps: 2, dist: 800, pace: 300 }, { reps: 2, dist: 800, pace: 295 }, { reps: 2, dist: 800, pace: 290 }] },
+  { name: 'Sprint 6 × 200', blocks: [{ reps: 6, dist: 200 }] },
+];
+let plan = { blocks: [mkBlock()] };
+let S = { ...DEFAULT_SETTINGS };
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (saved && Array.isArray(saved.blocks) && saved.blocks.length) {
+    plan.blocks = saved.blocks.map(b => mkBlock(b)).map(b => (b.id = uid++, b));
+    S = { ...DEFAULT_SETTINGS, ...(saved.settings || {}) };
+  }
+} catch (e) { /* storage unavailable */ }
+const cleanBlocks = bl => bl.map(({ reps, dist, pace, unit, rest, restAfter }) => ({ reps, dist, pace, unit, rest, restAfter }));
+let cloudTimer = 0;
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ blocks: plan.blocks, settings: S })); } catch (e) {}
+  STORE.dirty = true;
+  if (STORE.cloud && STORE.prefsLoaded) { clearTimeout(cloudTimer); cloudTimer = setTimeout(savePrefsCloud, 1200); }
+}
+/* ---- persistence: your Claude account (db, private to you) or this browser ---- */
+const LIBKEY = 'trackpacer.lib.v1', PREFKEY = 'trackpacer.prefs.v1';
+const STORE = { cloud: false, db: null, uid: null, prefsLoaded: false, dirty: false, lib: [], defaultId: null, currentId: null };
+function readLocal(k, d) { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch (e) { return d; } }
+function writeLocal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+STORE.lib = readLocal(LIBKEY, []);
+STORE.defaultId = readLocal(PREFKEY, {}).defaultId || null;
+function applyWorkout(w) {
+  if (!w || !Array.isArray(w.blocks) || !w.blocks.length) return;
+  plan.blocks = w.blocks.map(b => mkBlock({ ...b, id: undefined }));
+  if (w.settings) S = { ...DEFAULT_SETTINGS, ...w.settings, voiceURI: S.voiceURI };
+  STORE.currentId = w.id || null;
+  try { localStorage.setItem(KEY, JSON.stringify({ blocks: plan.blocks, settings: S })); } catch (e) {}
+}
+// On a fresh open, the starred workout wins over the last edits
+{ const d = STORE.lib.find(w => w.id === STORE.defaultId); if (d) applyWorkout(d); }
+const userPath = () => 'data/users/' + STORE.uid;
+async function savePrefsCloud() {
+  if (!STORE.cloud) return;
+  try { await STORE.db.doc(userPath() + '/prefs').set({ blocks: cleanBlocks(plan.blocks), settings: S, defaultId: STORE.defaultId, updatedAt: Date.now() }); } catch (e) {}
+}
+async function initCloud() {
+  let c = null;
+  for (let i = 0; i < 50 && !(c = window.claude) ; i++) await new Promise(r => setTimeout(r, 100));
+  if (!c || typeof c.use !== 'function') return;
+  try {
+    const [db, user] = await Promise.all([c.use('db'), c.use('user')]);
+    if (!db || !user) return;
+    const id = await user.id(); if (!id) return;
+    STORE.db = db; STORE.uid = id; STORE.cloud = true;
+    renderLibStatus();
+    // Library: live list of your saved workouts
+    let libReady; const libLoaded = new Promise(r => libReady = r);
+    setTimeout(() => libReady(), 6000);
+    db.collection(userPath() + '/lists/workouts').onSnapshot(snap => {
+      const cloudLib = snap.docs.filter(d => d.exists).map(d => ({ id: d.id, ...d.data() }));
+      if (!cloudLib.length && snap.metadata && snap.metadata.fromCache) return;
+      // one-time move of workouts saved in this browser before cloud sync
+      const ids = new Set(cloudLib.map(w => w.id));
+      const localOnly = STORE.lib.filter(w => !w.cloud && !ids.has(w.id));
+      localOnly.forEach(w => { db.collection(userPath() + '/lists/workouts').doc(w.id).set(stripId(w)).catch(() => {}); });
+      STORE.lib = cloudLib.concat(localOnly).map(w => ({ ...w, cloud: true }));
+      writeLocal(LIBKEY, []);
+      renderLib(); libReady();
+    }, () => libReady());
+    // Prefs: last session + settings + starred workout
+    const snap = await db.doc(userPath() + '/prefs').get();
+    await libLoaded;
+    if (snap.exists) {
+      const p = snap.data() || {};
+      STORE.defaultId = p.defaultId || STORE.defaultId || null;
+      if (!STORE.dirty) {
+        const lib = STORE.lib;
+        const def = lib.find(w => w.id === STORE.defaultId);
+        if (def) applyWorkout(def);
+        else if (Array.isArray(p.blocks) && p.blocks.length) applyWorkout({ blocks: p.blocks, settings: p.settings });
+        renderPlan(); renderVoiceUI();
+      }
+    }
+    STORE.prefsLoaded = true;
+    if (STORE.dirty || !snap.exists) savePrefsCloud();
+    renderLib();
+  } catch (e) { /* stay on this-device storage */ }
+}
+const stripId = w => { const { id, cloud, ...rest } = w; return rest; };
+
+/* ================= track geometry (metres) =================
+   IAAF standard: straights 84.39 m, lane-1 running line 0.30 m outside the kerb.
+   Radius chosen so the lane-1 lap is exactly 400 m. Running is anticlockwise;
+   distance d is measured from the finish line (end of home straight). */
+const STR = 84.39, R = (400 - 2 * STR) / (2 * Math.PI), KERB = R - 0.3, LW = 1.22, LANES = 8;
+const BEND = Math.PI * R, OUTER = KERB + LW * LANES, MARGIN = 10;
+const VW = STR + 2 * (OUTER + MARGIN), VH = 2 * (OUTER + MARGIN);
+const CX = VW / 2, CY = VH / 2, XR = CX + STR / 2, XL = CX - STR / 2;
+function geom(d) {
+  d = ((d % 400) + 400) % 400;
+  if (d < BEND) { const th = Math.PI / 2 - d / R; return { x: XR + R * Math.cos(th), y: CY + R * Math.sin(th), nx: Math.cos(th), ny: Math.sin(th), zone: '1st bend' }; }
+  d -= BEND;
+  if (d < STR) return { x: XR - d, y: CY - R, nx: 0, ny: -1, zone: 'Back straight' };
+  d -= STR;
+  if (d < BEND) { const th = -Math.PI / 2 - d / R; return { x: XL + R * Math.cos(th), y: CY + R * Math.sin(th), nx: Math.cos(th), ny: Math.sin(th), zone: '2nd bend' }; }
+  d -= BEND;
+  return { x: XL + d, y: CY + R, nx: 0, ny: 1, zone: 'Home straight' };
+}
+function zoneName(d) {
+  const p = ((d % 400) + 400) % 400;
+  if (p < 0.5 || p > 399.5) return 'Finish line';
+  if (Math.abs(p - 200) < 0.5) return 'Start of 2nd bend';
+  return geom(p).zone;
+}
+function stadium(r) {
+  return `M${XL} ${CY + r}L${XR} ${CY + r}A${r} ${r} 0 0 0 ${XR} ${CY - r}L${XL} ${CY - r}A${r} ${r} 0 0 0 ${XL} ${CY + r}Z`;
+}
+const startOffset = dist => ((400 - (dist % 400)) % 400);
+
+function createTrack(host) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const f = n => n.toFixed(2);
+  let lanes = '';
+  for (let i = 0; i <= LANES; i++) lanes += `<path d="${stadium(KERB + i * LW)}" fill="none" stroke="var(--lane)" stroke-width="${i === 0 || i === LANES ? 0.35 : 0.16}"/>`;
+  host.innerHTML = `<svg viewBox="0 0 ${f(VW)} ${f(VH)}" role="img" aria-label="400 metre track with ghost pacer">
+    <path d="${stadium(OUTER + 0.8)}" fill="var(--track-edge)"/>
+    <path d="${stadium(OUTER)}" fill="var(--track)"/>
+    <path d="${stadium(KERB)}" fill="var(--infield)"/>
+    ${lanes}
+    <line x1="${f(XR)}" y1="${f(CY + KERB)}" x2="${f(XR)}" y2="${f(CY + OUTER)}" stroke="#fff" stroke-width="0.7"/>
+    <text x="${f(XR - 1.2)}" y="${f(CY + KERB - 2.4)}" text-anchor="end" font-size="3.6" font-weight="700" fill="rgba(255,255,255,.8)" font-family="Barlow, sans-serif" letter-spacing=".3">FINISH</text>
+    <g class="marks"></g>
+    <g class="start"></g>
+    <path class="trail" fill="none" stroke="var(--pacer)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>
+    <circle class="dot-glow" r="4.2" fill="var(--pacer)" opacity=".3"/>
+    <circle class="dot" r="2.1" fill="var(--pacer)" stroke="#fff" stroke-width="0.6"/>
+    <text class="infield-count" x="${f(CX)}" y="${f(CY)}" text-anchor="middle" dominant-baseline="central" font-size="40"></text>
+    <text class="infield-sub" x="${f(CX)}" y="${f(CY + 22)}" text-anchor="middle" font-size="5" font-weight="600" fill="rgba(255,255,255,.75)" font-family="Barlow, sans-serif"></text>
+  </svg>`;
+  const svg = host.firstElementChild;
+  const gMarks = svg.querySelector('.marks'), gStart = svg.querySelector('.start');
+  const trail = svg.querySelector('.trail'), dot = svg.querySelector('.dot'), glow = svg.querySelector('.dot-glow');
+  const cnt = svg.querySelector('.infield-count'), sub = svg.querySelector('.infield-sub');
+  let rep = null, ticks = [];
+  const api = {
+    setRep(dist, cueEvery, label) {
+      const off = startOffset(dist);
+      const marks = marksFor(dist, cueEvery);
+      rep = { dist, off, marks };
+      // unique positions on the lap
+      const pos = new Map();
+      for (const m of marks) { const p = Math.round(((off + m) % 400) * 100) / 100; if (!pos.has(p)) pos.set(p, []); pos.get(p).push(m); }
+      gMarks.innerHTML = ''; ticks = [];
+      for (const [p, ms] of pos) {
+        const g = geom(p), a = KERB - R - 0.2, b = OUTER - R + 0.2, lo = OUTER - R + 5.6;
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', f(g.x + g.nx * a)); line.setAttribute('y1', f(g.y + g.ny * a));
+        line.setAttribute('x2', f(g.x + g.nx * b)); line.setAttribute('y2', f(g.y + g.ny * b));
+        line.setAttribute('stroke-width', '0.9'); line.setAttribute('stroke-linecap', 'round');
+        const txt = document.createElementNS(NS, 'text');
+        txt.setAttribute('x', f(g.x + g.nx * lo)); txt.setAttribute('y', f(g.y + g.ny * lo));
+        txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('dominant-baseline', 'central');
+        txt.setAttribute('font-size', '6.2'); txt.setAttribute('font-weight', '700'); txt.setAttribute('font-family', '"Barlow Condensed", sans-serif');
+        gMarks.append(line, txt);
+        ticks.push({ ms, line, txt, fin: p === 0 });
+      }
+      // start line (only when start is not the finish line)
+      gStart.innerHTML = '';
+      if (off > 0.01) {
+        const g = geom(off), a = KERB - R, b = OUTER - R, li = KERB - R - 4.2;
+        gStart.innerHTML = `<line x1="${f(g.x + g.nx * a)}" y1="${f(g.y + g.ny * a)}" x2="${f(g.x + g.nx * b)}" y2="${f(g.y + g.ny * b)}" stroke="var(--pacer)" stroke-width="0.9" stroke-dasharray="1.2 0.8"/>
+          <text x="${f(g.x + g.nx * li)}" y="${f(g.y + g.ny * li)}" text-anchor="middle" dominant-baseline="central" font-size="3.4" font-weight="700" fill="#fff" font-family="Barlow, sans-serif">START</text>`;
+      }
+      sub.textContent = label || '';
+      api.update(0);
+    },
+    update(d) {
+      if (!rep) return;
+      const g = geom(rep.off + d);
+      dot.setAttribute('cx', f(g.x)); dot.setAttribute('cy', f(g.y));
+      glow.setAttribute('cx', f(g.x)); glow.setAttribute('cy', f(g.y));
+      if (d > 0.05) {
+        const a = Math.max(0, d - 399), step = 1.5; let p = '';
+        for (let x = a; x < d; x += step) { const q = geom(rep.off + x); p += (p ? 'L' : 'M') + f(q.x) + ' ' + f(q.y); }
+        p += 'L' + f(g.x) + ' ' + f(g.y);
+        trail.setAttribute('d', p);
+      } else trail.setAttribute('d', '');
+      const nextM = rep.marks.find(m => m > d + 1e-6);
+      for (const t of ticks) {
+        const up = t.ms.find(m => m > d + 1e-6);
+        const show = up !== undefined ? up : t.ms[t.ms.length - 1];
+        const isNext = up !== undefined && up === nextM;
+        t.txt.textContent = show;
+        t.txt.setAttribute('fill', isNext ? 'var(--pacer)' : 'var(--ink-2)');
+        t.line.setAttribute('stroke', isNext ? 'var(--pacer)' : 'rgba(255,255,255,.9)');
+        t.line.setAttribute('stroke-width', isNext ? '1.4' : '0.7');
+      }
+    },
+    count(text) { cnt.textContent = text == null ? '' : text; cnt.setAttribute('font-size', String(text).length > 2 ? '22' : '40'); },
+    sub(text) { sub.textContent = text || ''; },
+  };
+  return api;
+}
+
+/* ================= session model ================= */
+function marksFor(dist, every) {
+  const m = [];
+  for (let d = every; d < dist - 0.001; d += every) m.push(d);
+  m.push(dist);
+  return m;
+}
+function repEvents(dist, spm, st) {
+  const ev = []; let prev = 0;
+  const marks = marksFor(dist, st.cueEvery);
+  marks.forEach((d, i) => {
+    const t = d * spm;
+    for (let k = st.countLen; k >= 1; k--) { const tc = t - k; if (tc > prev + 0.4) ev.push({ t: tc, kind: 'count', k, d }); }
+    ev.push({ t, kind: i === marks.length - 1 ? 'finish' : 'mark', d });
+    prev = t;
+  });
+  return ev;
+}
+function countdownEvents(dur, st, from = 0) {
+  const ev = [];
+  if (dur - from >= 20) ev.push({ t: dur - 10, kind: 'ten' });
+  for (let k = st.countLen; k >= 1; k--) { const t = dur - k; if (t >= from - 0.01) ev.push({ t: Math.max(from, t), kind: 'count', k }); }
+  ev.push({ t: dur, kind: 'go' });
+  return ev;
+}
+function buildTimeline(pl, st) {
+  const segs = [];
+  const totalReps = pl.blocks.reduce((a, b) => a + b.reps, 0);
+  let n = 0;
+  segs.push({ type: 'lead', dur: st.leadIn });
+  pl.blocks.forEach((b, bi) => {
+    for (let r = 0; r < b.reps; r++) {
+      const spm = b.pace / 1000;
+      segs.push({ type: 'rep', bi, r, n: ++n, of: totalReps, dist: b.dist, pace: b.pace, spm, dur: b.dist * spm, reps: b.reps,
+        marks: marksFor(b.dist, st.cueEvery).map(d => ({ d, t: d * spm })) });
+      const last = bi === pl.blocks.length - 1 && r === b.reps - 1;
+      if (!last) segs.push({ type: 'rest', dur: r < b.reps - 1 ? b.rest : b.restAfter, between: r === b.reps - 1 });
+    }
+  });
+  segs.forEach((s, i) => {
+    s.next = segs.slice(i + 1).find(x => x.type === 'rep') || null;
+    if (s.type === 'rep') s.events = repEvents(s.dist, s.spm, st);
+    else if (s.type === 'lead') s.events = [{ t: 0, kind: 'lead' }, ...countdownEvents(s.dur, st, 0.5)];
+    else s.events = restEvents(s, st);
+  });
+  return segs;
+}
+function restEvents(s, st, from = 0) {
+  const ev = [];
+  const prevRep = s.prev;
+  if (s.next && s.dur >= 8 && from === 0) ev.push({ t: 1.6, kind: 'next' });
+  if (st.restMode === 'manual' && !s.forced) { ev.push({ t: s.dur, kind: 'ready' }); if (s.dur >= 20 && from === 0) ev.unshift({ t: s.dur - 10, kind: 'ten' }); }
+  else ev.push(...countdownEvents(s.dur, st, from));
+  return ev.sort((a, b) => a.t - b.t);
+}
+function totals(pl, st) {
+  let reps = 0, dist = 0, run = 0, rest = 0;
+  pl.blocks.forEach((b, bi) => {
+    reps += b.reps; dist += b.reps * b.dist; run += b.reps * b.dist * b.pace / 1000;
+    rest += Math.max(0, b.reps - 1) * b.rest + (bi < pl.blocks.length - 1 ? b.restAfter : 0);
+  });
+  return { reps, dist, run, rest, total: run + rest + st.leadIn };
+}
+
+/* ================= signals: audio, speech, vibration, visuals ================= */
+let AC = null;
+function audio() {
+  try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) { AC = null; }
+  return AC;
+}
+const QUEUED = [];
+function silenceQueued() { const now = AC ? AC.currentTime : 0; QUEUED.forEach(q => { if (q.t0 > now) { try { q.o.stop(); } catch (e) {} } }); QUEUED.length = 0; }
+function beep(inSec, freq, dur, vol = 0.32) {
+  if (!S.beeps || !AC) return;
+  try {
+    const t0 = AC.currentTime + Math.max(0, inSec);
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = 'triangle'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.006);
+    g.gain.setValueAtTime(vol, t0 + Math.max(0.01, dur - 0.04));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(AC.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+    QUEUED.push({ o, t0 }); if (QUEUED.length > 40) QUEUED.splice(0, QUEUED.length - 40);
+  } catch (e) {}
+}
+/* Speech. Android Chrome fixes: no silent/blank "unlock" utterance (it can wedge the engine),
+   never speak() in the same tick as cancel(), resume() after speak, keep utterances referenced
+   so they aren't garbage-collected, prefer offline (localService) voices, normalise en_GB -> en-GB. */
+let VOICE = null, VOICES = [], voiceStatus = '', voiceHeard = false;
+const UTTS = new Set();
+const normLang = l => String(l || 'en-GB').replace('_', '-');
+function pickVoice() {
+  try {
+    const all = speechSynthesis.getVoices() || [];
+    VOICES = all.filter(v => /^en/i.test(normLang(v.lang)));
+    VOICE = all.find(v => S.voiceURI && v.voiceURI === S.voiceURI)
+      || VOICES.find(v => v.localService && /en-(GB|AU|US)/i.test(normLang(v.lang)))
+      || VOICES.find(v => v.localService) || VOICES[0] || null;
+  } catch (e) {}
+  if (typeof renderVoiceUI === 'function') renderVoiceUI();
+}
+if ('speechSynthesis' in window) { pickVoice(); try { speechSynthesis.addEventListener('voiceschanged', pickVoice); } catch (e) {} setTimeout(pickVoice, 700); }
+function speakNow(text) {
+  const ss = speechSynthesis;
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 1.1; u.volume = 1; u.lang = normLang(VOICE ? VOICE.lang : 'en-GB');
+  if (VOICE) u.voice = VOICE;
+  UTTS.add(u);
+  u.onstart = () => { if (!voiceHeard) { voiceHeard = true; voiceStatus = ''; renderVoiceUI(); } };
+  u.onend = () => UTTS.delete(u);
+  u.onerror = e => { UTTS.delete(u); if (e.error !== 'interrupted' && e.error !== 'canceled') { voiceStatus = 'Voice error: ' + e.error; renderVoiceUI(); } };
+  ss.speak(u);
+  try { if (ss.paused) ss.resume(); } catch (e) {}
+}
+function say(text, interrupt = true) {
+  if (!S.voice || !('speechSynthesis' in window) || !text) return;
+  try {
+    const ss = speechSynthesis;
+    if (interrupt && (ss.speaking || ss.pending)) { ss.cancel(); setTimeout(() => { try { speakNow(text); } catch (e) {} }, 60); }
+    else speakNow(text);
+  } catch (e) { voiceStatus = 'Voice error: ' + e.message; renderVoiceUI(); }
+}
+function renderVoiceUI() {
+  const sel = document.getElementById('voiceSel'), st = document.getElementById('voiceStatus');
+  if (!sel || !st) return;
+  if (!('speechSynthesis' in window)) { sel.innerHTML = '<option>Not supported</option>'; sel.disabled = true; st.textContent = 'No voice in this browser. The Claude app\'s built-in browser doesn\'t support speech, so open this page in Firefox or Chrome for spoken counts. Beeps and vibration still work here.'; return; }
+  const opts = VOICES.map(v => `<option value="${esc(v.voiceURI)}"${VOICE && v.voiceURI === VOICE.voiceURI ? ' selected' : ''}>${esc(v.name)} · ${esc(normLang(v.lang))}${v.localService ? ' · offline' : ' · needs internet'}</option>`).join('');
+  sel.innerHTML = opts || '<option value="">Browser default</option>';
+  sel.disabled = !VOICES.length;
+  st.textContent = voiceStatus || (VOICES.length
+    ? (voiceHeard ? 'Voice working.' : `${VOICES.length} English voice${VOICES.length > 1 ? 's' : ''} found. Tap Test cues to check.`)
+    : 'No English voices reported yet. On Android: Settings › Text-to-speech output › Google, download an English voice, then reload.');
+}
+function vibrate(p) { if (!S.vibrate || !navigator.vibrate) return; try { navigator.vibrate(p); } catch (e) {} }
+function unlockSignals() {
+  audio();
+  if (AC) beep(0, 440, 0.03, 0.0002);
+  try { if ('speechSynthesis' in window && speechSynthesis.paused) speechSynthesis.resume(); } catch (e) {}
+}
+const paceWords = sec => { const m = Math.floor(sec / 60), s = Math.round(sec - m * 60); return s ? `${m} ${String(s).padStart(2, '0')}` : `${m} minute`; };
+
+let bigTimer = 0;
+function showBig(text, cls = '') {
+  if (!S.bigNumbers) return;
+  const el = $('#bigCount'), sp = $('#bigCountText');
+  el.hidden = false; sp.className = cls; sp.textContent = text;
+  void sp.offsetWidth; sp.style.animation = 'none'; void sp.offsetWidth; sp.style.animation = '';
+  clearTimeout(bigTimer); bigTimer = setTimeout(() => { el.hidden = true; }, 900 / Math.max(1, Math.sqrt(E.speed || 1)));
+}
+let infieldTimer = 0;
+function showInfield(text, ms = 850) {
+  if (!runTrack) return;
+  runTrack.count(text); clearTimeout(infieldTimer);
+  infieldTimer = setTimeout(() => runTrack.count(''), ms / Math.max(1, E.speed || 1));
+}
+
+/* Audio is scheduled slightly ahead on the audio clock for sample-accurate timing;
+   speech starts a touch early to absorb engine latency; visuals/vibration fire on time. */
+/* With the screen off, browsers may only run timers about once a second, so
+   beeps are scheduled further ahead on the audio clock then. */
+const SPEECH_LEAD = 0.12;
+const audioLookahead = () => (document.hidden ? 1.2 : 0.15);
+const listeners = {};
+function emit(name, data) { (listeners[name] || []).forEach(fn => { try { fn(data); } catch (e) {} }); }
+function scheduleAudio(ev, inSec) {
+  if (inSec < -0.25) return;
+  if (ev.kind === 'count') beep(inSec, 880, 0.12);
+  else if (ev.kind === 'mark') beep(inSec, 1320, 0.35);
+  else if (ev.kind === 'finish') { beep(inSec, 1320, 0.25); beep(inSec + 0.3, 1760, 0.5); }
+  else if (ev.kind === 'go') beep(inSec, 1568, 0.6, 0.38);
+}
+function speechFor(ev, seg) {
+  switch (ev.kind) {
+    case 'count': return String(ev.k);
+    case 'mark': return String(ev.d);
+    case 'finish': return seg.next ? `${ev.d}. Rest.` : `${ev.d}. Session complete. Great work.`;
+    case 'go': return 'Go';
+    case 'ten': return '10 seconds';
+    case 'ready': return 'Rest over. Tap start when ready.';
+    case 'lead': {
+      const nx = seg.next; return nx ? `Get ready. ${nx.of} reps. First, ${nx.dist} metres at ${paceWords(nx.pace)} pace.` : 'Get ready.';
+    }
+    case 'next': {
+      const nx = seg.next, pv = seg.prev;
+      if (!nx) return '';
+      const changed = !pv || pv.dist !== nx.dist || pv.pace !== nx.pace;
+      return changed ? `Next, ${nx.dist} metres at ${paceWords(nx.pace)} pace.` : `Next, rep ${nx.n} of ${nx.of}.`;
+    }
+  }
+  return '';
+}
+function fireVisual(ev) {
+  switch (ev.kind) {
+    case 'count': vibrate(90); showBig(String(ev.k)); showInfield(String(ev.k)); break;
+    case 'mark': vibrate(300); showBig(ev.d + ' m', 'mark'); showInfield(ev.d + ' m', 1000); break;
+    case 'finish': vibrate([250, 100, 400]); showBig(ev.d + ' m', 'mark'); showInfield(ev.d + ' m', 1400); break;
+    case 'go': vibrate(500); showBig('GO', 'go'); showInfield('GO', 1000); break;
+    case 'ten': vibrate([60, 60, 60]); break;
+    case 'ready': vibrate([200, 100, 200]); break;
+  }
+}
+
+/* ================= engine ================= */
+const E = { segs: [], i: 0, vt: 0, paused: false, running: false, speed: 1, last: 0, timer: 0, raf: 0, log: [], startedWall: 0 };
+let runTrack = null;
+function process() {
+  let guard = 0;
+  while (guard++ < 1000) {
+    const s = E.segs[E.i];
+    for (const ev of s.events) {
+      if (!ev.sched && ev.t <= E.vt + audioLookahead() * E.speed) { ev.sched = true; scheduleAudio(ev, (ev.t - E.vt) / E.speed); }
+      if (!ev.spoke && ev.t <= E.vt + SPEECH_LEAD * E.speed) {
+        ev.spoke = true;
+        if (E.vt - ev.t <= 1.5 * E.speed) say(speechFor(ev, s), ev.kind !== 'next' && ev.kind !== 'ten');
+      }
+      if (!ev.done && ev.t <= E.vt) {
+        ev.done = true;
+        const stale = E.vt - ev.t > 1.5 * E.speed;
+        E.log.push({ seg: E.i, type: s.type, n: s.n || (s.next && s.next.n) || 0, kind: ev.kind, k: ev.k, d: ev.d, t: +ev.t.toFixed(3), firedAt: +E.vt.toFixed(3), stale });
+        if (!stale) { fireVisual(ev); emit('cue', ev); }
+      }
+    }
+    const waiting = s.type === 'rest' && S.restMode === 'manual' && !s.forced;
+    if (!waiting && E.vt >= s.dur) {
+      if (E.i === E.segs.length - 1) { finishSession(); return; }
+      E.vt -= s.dur; E.i++; enterSeg(); continue;
+    }
+    break;
+  }
+}
+function tick() {
+  const now = performance.now();
+  const dt = (now - E.last) / 1000; E.last = now;
+  if (!E.running) return;
+  if (!E.paused) { E.vt += dt * E.speed; process(); }
+}
+function enterSeg() {
+  const s = E.segs[E.i];
+  const prevRep = E.segs.slice(0, E.i).reverse().find(x => x.type === 'rep');
+  if (s.type !== 'rep') s.prev = prevRep || null;
+  if (s.type === 'rest') s.events = restEvents(s, S);
+  const r = s.type === 'rep' ? s : s.next;
+  if (r) runTrack.setRep(r.dist, S.cueEvery, s.type === 'rep' ? '' : (startOffset(r.dist) ? 'Walk to the start line' : 'Start on the finish line'));
+  armEnd(false);
+  lastCtrlKey = '';
+  renderControls();
+  emit('segment', s);
+}
+function startSession(speed = 1) {
+  const t = totals(plan, S);
+  if (!t.reps || plan.blocks.some(b => !(b.pace > 0))) return;
+  unlockSignals();
+  E.segs = buildTimeline(plan, S); E.i = 0; E.vt = 0; E.paused = false; E.running = true; E.speed = speed; E.log = []; E.startedWall = Date.now();
+  E.totalDur = E.segs.reduce((a, s) => a + s.dur, 0);
+  $('#planView').hidden = true; $('#doneView').hidden = true; $('#runView').hidden = false;
+  $('#previewPill').hidden = speed === 1; $('#previewPill').textContent = `Preview ${speed}×`;
+  window.scrollTo(0, 0);
+  if (!runTrack) runTrack = createTrack($('#runTrack'));
+  enterSeg();
+  E.last = performance.now();
+  clearInterval(E.timer); E.timer = setInterval(tick, 20);
+  cancelAnimationFrame(E.raf); const loop = () => { tick(); renderRun(); E.raf = requestAnimationFrame(loop); }; E.raf = requestAnimationFrame(loop);
+  lockScreen();
+  emit('start', { speed });
+  process();
+}
+function stopEngine() {
+  E.running = false; clearInterval(E.timer); cancelAnimationFrame(E.raf);
+  try { speechSynthesis.cancel(); } catch (e) {}
+  $('#bigCount').hidden = true; releaseScreen();
+  silenceQueued();
+  emit('stop');
+}
+function finishSession() {
+  stopEngine();
+  const t = totals(plan, S);
+  $('#runView').hidden = true; $('#doneView').hidden = false;
+  $('#doneTitle').textContent = `${t.reps} reps done.`;
+  $('#doneSummary').innerHTML = statsHTML([[(t.dist / 1000).toFixed(2), 'km run'], [fmt(t.run), 'on pace'], [fmt(t.total - S.leadIn), 'total time']]) ;
+  $('#doneSummary').classList.add('summary');
+  window.scrollTo(0, 0);
+}
+function endSession() { stopEngine(); $('#runView').hidden = true; $('#planView').hidden = false; renderPlan(); }
+function togglePause() {
+  if (!E.running) return;
+  E.paused = !E.paused; E.last = performance.now();
+  if (E.paused) {
+    try { speechSynthesis.cancel(); } catch (e) {}
+    silenceQueued(); // beeps already queued on the audio clock
+    const s = E.segs[E.i]; if (s) s.events.forEach(ev => { if (!ev.done) ev.sched = false; });
+  } else { unlockSignals(); }
+  renderControls();
+  emit('pause', E.paused);
+}
+/* One-line status for media notifications and the watch's music screen. */
+function status() {
+  if (!E.running) return null;
+  const s = E.segs[E.i]; if (!s) return null;
+  const r = s.type === 'rep' ? s : s.next;
+  if (s.type === 'rep') {
+    const nm = s.marks.find(m => m.t > E.vt + 1e-6);
+    return { phase: 'run', paused: E.paused, title: `Rep ${s.n}/${s.of} · ${s.dist} m`, detail: nm ? `${nm.d} m in ${Math.max(0, Math.ceil(nm.t - E.vt))} s` : 'Finish' };
+  }
+  const rem = s.dur - E.vt;
+  const manualWait = s.type === 'rest' && S.restMode === 'manual' && !s.forced;
+  return { phase: s.type, paused: E.paused, waiting: manualWait && rem < 0,
+    title: s.type === 'lead' ? 'Get ready' : (manualWait && rem < 0 ? 'Ready: press Next to start' : `Rest ${fmt(Math.max(0, Math.ceil(rem)))}`),
+    detail: r ? `Next: rep ${r.n}/${r.of} · ${r.dist} m @ ${fmtPace(r.pace * 0.4)}/400 m` : '' };
+}
+function goNow() {
+  const s = E.segs[E.i]; if (s.type === 'rep') return;
+  unlockSignals();
+  if (E.paused) { E.paused = false; E.last = performance.now(); }
+  const remaining = s.dur - E.vt;
+  const manualWait = s.type === 'rest' && S.restMode === 'manual' && !s.forced;
+  if (!manualWait && remaining <= S.countLen + 0.01) return; // countdown already running
+  s.forced = true; s.dur = E.vt + S.countLen;
+  for (const ev of s.events) { ev.done = ev.sched = ev.spoke = true; }
+  const fresh = countdownEvents(s.dur, S, E.vt);
+  s.events = s.events.concat(fresh.filter(e => e.kind !== 'ten'));
+  renderControls(); process();
+}
+function addRest(sec) {
+  const s = E.segs[E.i]; if (s.type !== 'rest') return;
+  const manualWait = S.restMode === 'manual' && !s.forced;
+  s.dur = Math.max(s.dur, E.vt) + sec;
+  E.totalDur += sec;
+  if (manualWait) { s.events = s.events.filter(e => e.done).concat([{ t: s.dur, kind: 'ready' }]); }
+  else {
+    const keep = s.events.filter(e => e.done || e.kind === 'next');
+    s.events = keep.concat(countdownEvents(s.dur, S, E.vt).filter(e => e.t >= E.vt)).sort((a, b) => a.t - b.t);
+  }
+}
+let wakeLock = null;
+async function lockScreen() {
+  const pill = $('#lockPill');
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      pill.textContent = 'Screen stays on'; pill.classList.add('on');
+      wakeLock.addEventListener('release', () => { pill.textContent = 'Screen may sleep'; pill.classList.remove('on'); });
+    } else { pill.textContent = 'Keep screen on'; }
+  } catch (e) { pill.textContent = 'Keep screen on'; pill.classList.remove('on'); }
+}
+function releaseScreen() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && E.running) { lockScreen(); E.last = performance.now() - 0; } });
+
+/* ================= run view rendering ================= */
+const tenthHTML = (sec) => { const s = fmt(sec, 1); const i = s.lastIndexOf('.'); return `${s.slice(0, i)}<span class="tenth">${s.slice(i)}</span>`; };
+let lastCtrlKey = '';
+function renderControls() {
+  const s = E.segs[E.i]; if (!s) return;
+  const manualWait = s.type === 'rest' && S.restMode === 'manual' && !s.forced;
+  const counting = s.type !== 'rep' && (s.dur - E.vt) <= S.countLen + 0.01 && !manualWait;
+  const key = [E.paused, s.type, manualWait, counting].join('|');
+  if (key === lastCtrlKey) return;
+  lastCtrlKey = key;
+  $('#pauseBtn').textContent = E.paused ? 'Resume' : 'Pause';
+  $('#plusBtn').hidden = s.type !== 'rest';
+  $('#pauseBtn').classList.toggle('full', s.type !== 'rest');
+  const go = $('#goBtn');
+  go.hidden = s.type === 'rep';
+  go.disabled = counting;
+  go.textContent = manualWait ? 'Start rep' : (s.type === 'lead' ? 'Start now' : 'Skip rest');
+}
+function renderRun() {
+  if (!E.running) return;
+  const s = E.segs[E.i]; if (!s) return;
+  const r = s.type === 'rep' ? s : s.next;
+  const phase = $('#phase');
+  $('#runRep').innerHTML = r ? `Rep ${r.n} <span>/ ${r.of}</span>` : '';
+  $('#runBlock').textContent = r ? `${r.dist} m @ ${fmtPace(r.pace)}/km · ${fmt(r.dur, r.dur % 1 ? 1 : 0)} target` : '';
+  const manualWait = s.type === 'rest' && S.restMode === 'manual' && !s.forced;
+  const done = E.segs.slice(0, E.i).reduce((a, x) => a + x.dur, 0) + Math.min(E.vt, s.dur);
+  $('#sessBar').style.width = (100 * done / E.totalDur).toFixed(2) + '%';
+  $('#sessDone').textContent = fmt(done) + ' elapsed';
+  $('#sessLeft').textContent = fmt(Math.max(0, E.totalDur - done)) + ' to go';
+  renderControls();
+  if (s.type === 'rep') {
+    const d = Math.min(s.dist, E.vt / s.spm);
+    runTrack.update(d);
+    phase.className = 'phase' + (E.paused ? ' paused' : ''); phase.textContent = E.paused ? 'Paused' : 'Run';
+    $('#clock').innerHTML = tenthHTML(E.vt);
+    $('#clockSub').innerHTML = `Target<b>${fmt(s.dur, s.dur % 1 ? 1 : 0)}</b>`;
+    const g = geom(startOffset(s.dist) + d);
+    set('#st1k', 'Ghost at'); set('#st1v', Math.floor(d) + ' m'); set('#st1s', zoneName(startOffset(s.dist) + d) === 'Finish line' && d < 1 ? 'Finish line' : g.zone);
+    const nm = s.marks.find(m => m.t > E.vt + 1e-6);
+    if (nm) { set('#st2k', 'Next mark'); set('#st2v', nm.d + ' m'); set('#st2s', `at ${fmt(nm.t, nm.t % 1 ? 1 : 0)} · in ${Math.ceil(nm.t - E.vt)} s`); }
+    else { set('#st2k', 'Next mark'); set('#st2v', 'Done'); set('#st2s', ''); }
+    const laps = Math.ceil(s.dist / 400), lap = Math.min(laps, Math.floor(d / 400) + 1);
+    set('#st3k', 'Lap'); set('#st3v', `${lap} / ${laps}`); set('#st3s', `${fmtSplit(s.spm * 100)}/100 m`);
+  } else {
+    runTrack.update(0);
+    const rem = s.dur - E.vt;
+    if (manualWait && rem < 0) {
+      phase.className = 'phase wait'; phase.textContent = E.paused ? 'Paused' : 'Ready';
+      $('#clock').innerHTML = '+' + fmt(-rem);
+      $('#clockSub').innerHTML = `Rested<b>${fmt(E.vt)}</b>`;
+    } else {
+      phase.className = 'phase rest' + (E.paused ? ' paused' : '');
+      phase.textContent = E.paused ? 'Paused' : (s.type === 'lead' ? 'Get ready' : (manualWait ? 'Rest · tap to start' : 'Rest'));
+      $('#clock').innerHTML = fmt(Math.max(0, Math.ceil(rem - 1e-9)));
+      $('#clockSub').innerHTML = s.type === 'lead' ? `First rep<b>${r.dist} m</b>` : `Rest<b>${fmt(s.dur)}</b>`;
+    }
+    const off = startOffset(r.dist);
+    set('#st1k', 'Start at'); set('#st1v', off ? off + ' m' : 'Finish'); set('#st1s', off ? zoneName(off) : 'Finish line');
+    set('#st2k', 'Next rep'); set('#st2v', r.dist + ' m'); set('#st2s', `${fmtPace(r.pace)}/km · ${fmt(r.dur, r.dur % 1 ? 1 : 0)}`);
+    set('#st3k', 'First mark'); const fm = r.marks[0]; set('#st3v', fm.d + ' m'); set('#st3s', `at ${fmt(fm.t, fm.t % 1 ? 1 : 0)}`);
+  }
+}
+const _cache = {};
+function set(sel, txt) { if (_cache[sel] === txt) return; _cache[sel] = txt; $(sel).textContent = txt; }
+
+/* ================= plan view rendering ================= */
+const DISTS = [200, 300, 400, 600, 800, 1000, 1200, 1600];
+const UNITS = [['km', '/km'], ['lap', '/400 m'], ['rep', 'Rep time']];
+function paceFieldValue(b) {
+  if (b.unit === 'lap') return fmtPace(b.pace * 0.4);
+  if (b.unit === 'rep') return fmtPace(b.pace * b.dist / 1000);
+  return fmtPace(b.pace);
+}
+/* Phone number pads often have no colon, so accept 5:00, 5.00, 5,00, 5 00, 500 and 5.
+   "m.ss" reads as minutes and seconds; if that gives an impossible pace, fall back to
+   decimal seconds (so a 200 m rep time of 31.5 means 31.5 s). */
+function parseFlex(str, bareIsMinutes) {
+  str = String(str).trim();
+  if (!str) return NaN;
+  if (str.includes(':')) return parseTime(str);
+  const m = str.match(/^(\d+)\s*[.,\s'’-]\s*(\d{1,2})$/);
+  if (m) { const sec = m[2].length === 1 ? +m[2] * 10 : +m[2]; return sec < 60 ? +m[1] * 60 + sec : NaN; }
+  if (/^\d+$/.test(str)) {
+    if (str.length >= 3) { const ss = +str.slice(-2); return ss < 60 ? +str.slice(0, -2) * 60 + ss : NaN; }
+    return bareIsMinutes ? +str * 60 : +str;
+  }
+  return NaN;
+}
+function paceFromField(b, str) {
+  const toPace = t => !(t > 0) ? NaN : b.unit === 'lap' ? t / 0.4 : b.unit === 'rep' ? t / b.dist * 1000 : t;
+  const ok = p => p >= 60 && p <= 1200;
+  const cands = [toPace(parseFlex(str, b.unit === 'km')), toPace(parseFlex(str, false)), toPace(parseFloat(String(str).replace(',', '.')))];
+  return cands.find(ok) ?? cands.find(p => p > 0) ?? NaN;
+}
+function convHTML(b) {
+  if (!(b.pace >= 60 && b.pace <= 1200)) return `<span class="err">Enter a pace between 1:00 and 20:00 per km, e.g. 5:00</span>`;
+  const rep = b.pace * b.dist / 1000;
+  return `<span><b>${fmtPace(b.pace)}</b> /km</span><span><b>${fmtPace(b.pace * 0.4)}</b> /400 m</span><span><b>${fmtSplit(b.pace / 10)}</b> /100 m</span><span><b>${fmtPace(rep)}</b> per ${b.dist} m rep</span><span><b>${(3600 / b.pace).toFixed(1)}</b> km/h</span>`;
+}
+function cueRows(b) {
+  if (!(b.pace > 0)) return '';
+  const ev = repEvents(b.dist, b.pace / 1000, S), off = startOffset(b.dist);
+  let rows = '', first = null;
+  for (const e of ev) {
+    if (e.kind === 'count') { if (first === null) first = e.t; continue; }
+    const fin = e.kind === 'finish';
+    rows += `<tr><td>${first !== null ? fmt(first, first % 1 ? 1 : 0) : '–'}</td><td class="mk${fin ? ' fin' : ''}">${e.d} m</td><td><b>${fmt(e.t, e.t % 1 ? 1 : 0)}</b></td><td>${zoneName(off + e.d)}</td></tr>`;
+    first = null;
+  }
+  return `<div class="table-scroll"><table class="cue-table"><thead><tr><th>Countdown from</th><th>Mark</th><th>Reach it at</th><th>On the track</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function blockHTML(b, i, n) {
+  const custom = !DISTS.includes(b.dist);
+  const off = startOffset(b.dist);
+  return `<article class="block" data-i="${i}">
+    <div class="block-head">
+      <span class="block-tag">Block ${i + 1}</span>
+      <span class="block-title" data-title>${b.reps} × ${b.dist} m <small>@ ${fmtPace(b.pace)}/km</small></span>
+      <div class="block-actions">
+        <button class="link-btn" type="button" data-act="dup">Duplicate</button>
+        ${n > 1 ? `<button class="link-btn danger" type="button" data-act="del">Remove</button>` : ''}
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="reps-${b.id}">Reps</label>
+        <div class="stepper"><button type="button" data-act="reps-" aria-label="Fewer reps">−</button><input id="reps-${b.id}" data-f="reps" inputmode="numeric" value="${b.reps}"><button type="button" data-act="reps+" aria-label="More reps">+</button></div>
+      </div>
+      <div class="field grow">
+        <span class="label">Distance</span>
+        <div class="chips">
+          ${DISTS.map(d => `<button type="button" class="chip" data-act="dist" data-v="${d}" aria-pressed="${b.dist === d}">${d}</button>`).join('')}
+          <label class="dist-custom" title="Any distance"><input id="dist-${b.id}" data-f="dist" inputmode="numeric" placeholder="other" value="${custom ? b.dist : ''}" aria-label="Custom distance in metres"><span>m</span></label>
+        </div>
+        <p class="hint">${off ? `Starts ${off} m past the finish line (${zoneName(off).toLowerCase()}), so it ends on the finish line.` : 'Starts and ends on the finish line.'}${b.dist > 400 ? ` ${b.dist / 400 % 1 ? (b.dist / 400).toFixed(2) : b.dist / 400} laps.` : ''}</p>
+      </div>
+    </div>
+    <div class="row">
+      <div class="field grow">
+        <label for="pace-${b.id}">Pace</label>
+        <div class="pace-row">
+          <button type="button" class="pace-nudge" data-act="pace-" aria-label="1 second faster">−1 s</button>
+          <input class="pace-input" id="pace-${b.id}" data-f="pace" inputmode="decimal" value="${paceFieldValue(b)}" aria-describedby="conv-${b.id}">
+          <button type="button" class="pace-nudge" data-act="pace+" aria-label="1 second slower">+1 s</button>
+          <div class="seg">${UNITS.map(([u, l]) => `<button type="button" data-act="unit" data-v="${u}" aria-pressed="${b.unit === u}">${l}</button>`).join('')}</div>
+        </div>
+        <div class="conv" id="conv-${b.id}">${convHTML(b)}</div>
+        <p class="hint">No colon key? Type 5.00, 5,00 or 500 for 5:00.</p>
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="rest-${b.id}">Rest between reps</label>
+        <div class="stepper"><button type="button" class="wide" data-act="rest-">−15 s</button><input id="rest-${b.id}" data-f="rest" value="${fmt(b.rest)}"><button type="button" class="wide" data-act="rest+">+15 s</button></div>
+      </div>
+      ${i < n - 1 ? `<div class="field">
+        <label for="restAfter-${b.id}">Rest before block ${i + 2}</label>
+        <div class="stepper"><button type="button" class="wide" data-act="restAfter-">−15 s</button><input id="restAfter-${b.id}" data-f="restAfter" value="${fmt(b.restAfter)}"><button type="button" class="wide" data-act="restAfter+">+15 s</button></div>
+      </div>` : ''}
+    </div>
+    <details class="cues" data-cues><summary>Countdown and mark times for each rep</summary>${cueRows(b)}</details>
+  </article>`;
+}
+const openCues = new Set();
+function renderBlocks() {
+  const host = $('#blocks');
+  host.querySelectorAll('details[data-cues]').forEach(d => { const id = plan.blocks[+d.closest('.block').dataset.i]?.id; if (id != null) d.open ? openCues.add(id) : openCues.delete(id); });
+  host.innerHTML = plan.blocks.map((b, i) => blockHTML(b, i, plan.blocks.length)).join('');
+  host.querySelectorAll('details[data-cues]').forEach((d, i) => { if (openCues.has(plan.blocks[i].id)) d.open = true; });
+}
+function refreshBlock(i) {
+  const b = plan.blocks[i], el = $(`#blocks .block[data-i="${i}"]`); if (!el) return;
+  el.querySelector('[data-title]').innerHTML = `${b.reps} × ${b.dist} m <small>@ ${fmtPace(b.pace)}/km</small>`;
+  el.querySelector('.conv').innerHTML = convHTML(b);
+  const det = el.querySelector('details[data-cues]'); const open = det.open;
+  det.innerHTML = `<summary>Countdown and mark times for each rep</summary>${cueRows(b)}`; det.open = open;
+}
+function statsHTML(items) { return items.map(([v, k]) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`).join(''); }
+let planTrack = null;
+function renderSummary() {
+  renderCode();
+  const t = totals(plan, S);
+  const valid = plan.blocks.every(b => b.pace >= 60 && b.pace <= 1200);
+  $('#summary').innerHTML = statsHTML([[t.reps, 'reps'], [(t.dist / 1000).toFixed(2), 'km'], [fmt(t.total), 'total time']]);
+  const segs = buildTimeline(plan, S);
+  const tot = segs.reduce((a, s) => a + s.dur, 0) || 1;
+  $('#timeline').innerHTML = segs.map(s => `<div class="t-${s.type}" style="flex:${(s.dur / tot).toFixed(5)}" title="${s.type === 'rep' ? `Rep ${s.n}: ${s.dist} m in ${fmt(s.dur, s.dur % 1 ? 1 : 0)}` : s.type === 'rest' ? `Rest ${fmt(s.dur)}` : 'Get ready'}"></div>`).join('');
+  $('#tlEnd').textContent = `${fmt(t.run)} running + ${fmt(t.rest)} rest`;
+  $('#msSum').innerHTML = `<b>${t.reps} reps · ${(t.dist / 1000).toFixed(2)} km</b>${fmt(t.total)} with rest`;
+  ['#startBtn', '#startBtn2', '#previewBtn', '#previewBtn2'].forEach(s => $(s).disabled = !valid);
+  const b = plan.blocks[0];
+  if (!planTrack) planTrack = createTrack($('#planTrack'));
+  planTrack.setRep(b.dist, S.cueEvery, '');
+  const off = startOffset(b.dist);
+  $('#planTrackCap').textContent = `Block 1 shown: ${b.dist} m rep, ${off ? `starting at the ${off} m point on the ${zoneName(off).toLowerCase()}` : 'starting on the finish line'}. Numbers are the countdown marks.`;
+}
+function renderSettings() {
+  document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', String(!!S[b.dataset.set])));
+  document.querySelectorAll('[data-seg]').forEach(g => g.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(String(S[g.dataset.seg]) === b.dataset.v))));
+  $('#restModeHint').textContent = S.restMode === 'auto' ? `When rest ends you hear ${S.countLen}-…-1-Go and the next rep starts.` : `When rest ends the app waits. Tap Start rep for a ${S.countLen}-second countdown.`;
+}
+function renderPlan() { renderBlocks(); renderSettings(); renderSummary(); }
+function renderPresets() {
+  $('#presets').innerHTML = PRESETS.map((p, i) => `<button class="preset" type="button" data-preset="${i}">${p.name}</button>`).join('');
+}
+
+/* ================= workout code (shared with the watch) =================
+   Same format as core/pacer-core.js, e.g. 12x400@2:00r1:00, 2x1200@2:00r2:00|3:00.
+   Pace is per 400 m unless followed by /km. tests/parity.test.mjs checks both agree. */
+function encodeWorkout(blocks) {
+  return blocks.map((b, i) => {
+    let c = `${b.reps}x${b.dist}@${fmtPace(b.pace * 0.4)}r${fmt(b.rest)}`;
+    if (i < blocks.length - 1 && b.restAfter !== b.rest) c += `|${fmt(b.restAfter)}`;
+    return c;
+  }).join(', ');
+}
+function decodeWorkout(code) {
+  const parts = String(code).split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+  if (!parts.length) throw new Error('Empty workout code');
+  const re = /^(\d+)\s*[x×*]\s*(\d+)\s*m?\s*@\s*([\d:.,]+)\s*(\/\s*(km|400m?|lap))?\s*(?:r\s*([\d:.,]+))?\s*(?:\|\s*([\d:.,]+))?$/i;
+  return parts.map(p => {
+    const m = p.match(re);
+    if (!m) throw new Error(`Can't read "${p}". Use the form 12x400@2:00r1:00`);
+    const reps = +m[1], dist = +m[2], t = parseFlex(m[3], true);
+    const pace = m[5] && /km/i.test(m[5]) ? t : t / 0.4;
+    if (!(reps >= 1 && reps <= 60) || !(dist >= 50 && dist <= 20000) || !(pace >= 60 && pace <= 1200)) throw new Error(`Out of range in "${p}"`);
+    const rest = m[6] != null ? parseFlex(m[6], false) : restFor(dist);
+    const restAfter = m[7] != null ? parseFlex(m[7], false) : rest;
+    if (!(rest >= 0 && rest <= 1800) || !(restAfter >= 0 && restAfter <= 1800)) throw new Error(`Rest out of range in "${p}"`);
+    return { reps, dist, pace: Math.round(pace * 1000) / 1000, rest: Math.round(rest), restAfter: Math.round(restAfter) };
+  });
+}
+function renderCode() {
+  const el = $('#codeOut'); if (!el) return;
+  const valid = plan.blocks.every(b => b.pace >= 60 && b.pace <= 1200);
+  el.textContent = valid ? encodeWorkout(plan.blocks) : 'Fix the pace first';
+}
+$('#codeCopy').addEventListener('click', async () => {
+  const txt = $('#codeOut').textContent, hint = $('#codeHint');
+  try { await navigator.clipboard.writeText(txt); hint.textContent = 'Copied. Paste it into Track Pacer\'s settings in the Zepp app.'; }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($('#codeOut')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); hint.textContent = 'Selected. Copy it from the menu.'; }
+});
+$('#codeApply').addEventListener('click', () => {
+  const hint = $('#codeHint');
+  try {
+    const blocks = decodeWorkout($('#codeIn').value);
+    plan.blocks = blocks.map(b => mkBlock({ ...b, unit: 'lap' }));
+    STORE.currentId = null; save(); renderPlan(); renderLib();
+    hint.textContent = `Loaded ${blocks.reduce((a, b) => a + b.reps, 0)} reps from the code.`;
+    $('#codeIn').value = '';
+  } catch (e) { hint.textContent = e.message; }
+});
+
+/* ================= workout library ================= */
+function workoutSummary(w) {
+  const t = totals({ blocks: w.blocks }, { ...DEFAULT_SETTINGS, ...(w.settings || {}) });
+  const parts = w.blocks.map(b => `${b.reps}×${b.dist} @ ${fmtPace(b.pace)}`);
+  return `${parts.slice(0, 3).join(' + ')}${parts.length > 3 ? ' + …' : ''} · ${(t.dist / 1000).toFixed(1)} km · ${fmt(t.total)}`;
+}
+function renderLibStatus() {
+  const el = $('#libStatus');
+  el.classList.toggle('cloud', STORE.cloud);
+  el.textContent = STORE.cloud ? 'Synced to your Claude account' : 'Saved on this device';
+}
+const delArmed = new Set();
+function renderLib() {
+  renderLibStatus();
+  const list = $('#libList');
+  const lib = STORE.lib.slice().sort((a, b) => (b.id === STORE.defaultId) - (a.id === STORE.defaultId) || (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (!lib.length) { list.innerHTML = `<div class="lib-empty">No saved workouts yet. Set up a session below, give it a name and tap Save.</div>`; }
+  else list.innerHTML = lib.map(w => `<div class="lib-row${w.id === STORE.currentId ? ' current' : ''}" data-w="${esc(w.id)}">
+      <div class="lib-main"><div class="lib-name">${w.id === STORE.defaultId ? '<span class="star" title="Opens automatically">★ </span>' : ''}${esc(w.name || 'Untitled')}</div>
+      <div class="lib-meta">${esc(workoutSummary(w))}</div></div>
+      <div class="lib-acts">
+        <button class="link-btn load" type="button" data-lib="load">Load</button>
+        <button class="link-btn" type="button" data-lib="star">${w.id === STORE.defaultId ? 'Unstar' : 'Star'}</button>
+        <button class="link-btn danger${delArmed.has(w.id) ? ' armed' : ''}" type="button" data-lib="del">${delArmed.has(w.id) ? 'Tap to delete' : 'Delete'}</button>
+      </div></div>`).join('');
+  const cur = STORE.lib.find(w => w.id === STORE.currentId);
+  $('#saveBtn').textContent = cur && $('#saveName').value.trim() === cur.name ? 'Update' : 'Save';
+}
+function setDefault(id) {
+  STORE.defaultId = id;
+  writeLocal(PREFKEY, { defaultId: id });
+  if (STORE.cloud && STORE.prefsLoaded) savePrefsCloud();
+}
+async function saveWorkout() {
+  const nameEl = $('#saveName');
+  const name = nameEl.value.trim();
+  if (!name) { nameEl.focus(); $('#saveHint').textContent = 'Type a name first.'; return; }
+  if (!plan.blocks.every(b => b.pace >= 60 && b.pace <= 1200)) { $('#saveHint').textContent = 'Fix the pace first: one block has an invalid pace.'; return; }
+  const existing = STORE.lib.find(w => (w.name || '').toLowerCase() === name.toLowerCase());
+  const id = existing ? existing.id : 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const w = { id, name, blocks: cleanBlocks(plan.blocks), settings: { ...S }, updatedAt: Date.now() };
+  STORE.lib = STORE.lib.filter(x => x.id !== id).concat(STORE.cloud ? { ...w, cloud: true } : w);
+  STORE.currentId = id;
+  if (STORE.cloud) { try { await STORE.db.collection(userPath() + '/lists/workouts').doc(id).set(stripId(w)); } catch (e) { $('#saveHint').textContent = 'Couldn\'t save to your account. Saved on this device instead.'; STORE.lib = STORE.lib.map(x => x.id === id ? w : x); writeLocal(LIBKEY, STORE.lib.filter(x => !x.cloud)); } }
+  else writeLocal(LIBKEY, STORE.lib);
+  $('#saveHint').textContent = `${existing ? 'Updated' : 'Saved'} “${name}”.`;
+  renderLib();
+}
+$('#saveBtn').addEventListener('click', saveWorkout);
+$('#saveName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveWorkout(); } });
+$('#saveName').addEventListener('input', renderLib);
+$('#libList').addEventListener('click', async e => {
+  const btn = e.target.closest('[data-lib]'); if (!btn) return;
+  const id = btn.closest('[data-w]').dataset.w, w = STORE.lib.find(x => x.id === id); if (!w) return;
+  const act = btn.dataset.lib;
+  if (act === 'load') {
+    applyWorkout(w); $('#saveName').value = w.name || '';
+    if (STORE.cloud && STORE.prefsLoaded) savePrefsCloud();
+    renderPlan(); renderVoiceUI(); renderLib();
+    $('#saveHint').textContent = `Loaded “${w.name}”.`;
+  } else if (act === 'star') {
+    setDefault(STORE.defaultId === id ? null : id); renderLib();
+    $('#saveHint').textContent = STORE.defaultId ? `“${w.name}” will open automatically next time.` : 'No workout opens automatically. You get your last session instead.';
+  } else if (act === 'del') {
+    if (!delArmed.has(id)) { delArmed.add(id); renderLib(); setTimeout(() => { delArmed.delete(id); renderLib(); }, 3000); return; }
+    delArmed.delete(id);
+    STORE.lib = STORE.lib.filter(x => x.id !== id);
+    if (STORE.defaultId === id) setDefault(null);
+    if (STORE.currentId === id) STORE.currentId = null;
+    if (w.cloud && STORE.cloud) { try { await STORE.db.collection(userPath() + '/lists/workouts').doc(id).delete(); } catch (e) {} }
+    else writeLocal(LIBKEY, STORE.lib.filter(x => !x.cloud));
+    renderLib();
+  }
+});
+
+/* ================= plan events ================= */
+$('#presets').addEventListener('click', e => {
+  const btn = e.target.closest('[data-preset]'); if (!btn) return;
+  plan.blocks = PRESETS[+btn.dataset.preset].blocks.map(b => mkBlock({ ...b }));
+  save(); renderPlan();
+});
+$('#addBlock').addEventListener('click', () => {
+  const last = plan.blocks[plan.blocks.length - 1];
+  plan.blocks.push(mkBlock({ reps: 4, dist: last.dist, unit: last.unit }));
+  save(); renderPlan();
+  const els = document.querySelectorAll('#blocks .block'); els[els.length - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+$('#blocks').addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]'); if (!btn) return;
+  const i = +btn.closest('.block').dataset.i, b = plan.blocks[i], act = btn.dataset.act;
+  let full = true;
+  if (act === 'dup') plan.blocks.splice(i + 1, 0, mkBlock({ ...b, id: undefined }));
+  else if (act === 'del') plan.blocks.splice(i, 1);
+  else if (act === 'reps-') b.reps = clamp(b.reps - 1, 1, 60);
+  else if (act === 'reps+') b.reps = clamp(b.reps + 1, 1, 60);
+  else if (act === 'dist') setDist(b, +btn.dataset.v);
+  else if (act === 'unit') b.unit = btn.dataset.v;
+  else if (act === 'pace-' || act === 'pace+') {
+    const perField = b.unit === 'lap' ? 0.4 : b.unit === 'rep' ? b.dist / 1000 : 1; // field seconds per (s/km)
+    if (b.pace > 0) b.pace = clamp(Math.round((b.pace * perField + (act === 'pace+' ? 1 : -1)) * 10) / 10 / perField, 60, 1200);
+  }
+  else if (/^(rest|restAfter)[+-]$/.test(act)) { const k = act.slice(0, -1); b[k] = clamp(b[k] + (act.endsWith('+') ? 15 : -15), 0, 1800); }
+  save(); if (full) { renderBlocks(); renderSummary(); }
+});
+$('#blocks').addEventListener('input', e => {
+  const inp = e.target.closest('[data-f]'); if (!inp) return;
+  const i = +inp.closest('.block').dataset.i, b = plan.blocks[i], f = inp.dataset.f;
+  if (f === 'pace') { const p = paceFromField(b, inp.value); inp.classList.toggle('bad', !(p >= 60 && p <= 1200)); if (p > 0) b.pace = Math.round(p * 1000) / 1000; else b.pace = NaN; }
+  else if (f === 'reps') { const v = parseInt(inp.value, 10); if (v > 0) b.reps = clamp(v, 1, 60); }
+  else if (f === 'dist') { const v = parseInt(inp.value, 10); if (v >= 50) setDist(b, clamp(v, 50, 20000)); }
+  else if (f === 'rest' || f === 'restAfter') { const v = parseFlex(inp.value, false); if (v >= 0) b[f] = clamp(Math.round(v), 0, 1800); }
+  save(); refreshBlock(i); renderSummary();
+});
+$('#blocks').addEventListener('change', e => {
+  const inp = e.target.closest('[data-f]'); if (!inp) return;
+  renderBlocks(); renderSummary();
+});
+document.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { S[b.dataset.set] = !S[b.dataset.set]; save(); renderSettings(); if (b.dataset.set !== 'bigNumbers') unlockSignals(); }));
+document.querySelectorAll('[data-seg]').forEach(g => g.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const k = g.dataset.seg; S[k] = k === 'restMode' ? b.dataset.v : +b.dataset.v;
+  save(); renderSettings(); renderBlocks(); renderSummary();
+}));
+$('#testCues').addEventListener('click', () => {
+  unlockSignals();
+  const n = S.countLen;
+  const cue = k => { beep(0, 880, 0.12); say(String(k)); vibrate(90); };
+  cue(n); // first word spoken inside the tap: mobile browsers require this
+  for (let k = n - 1; k >= 1; k--) setTimeout(() => cue(k), (n - k) * 1000);
+  setTimeout(() => { beep(0, 1320, 0.35); say('100'); vibrate(300); }, n * 1000);
+});
+['#startBtn', '#startBtn2'].forEach(s => $(s).addEventListener('click', () => startSession(1)));
+['#previewBtn', '#previewBtn2'].forEach(s => $(s).addEventListener('click', () => startSession(10)));
+$('#pauseBtn').addEventListener('click', togglePause);
+$('#goBtn').addEventListener('click', goNow);
+$('#plusBtn').addEventListener('click', () => addRest(15));
+let endArmed = 0;
+function armEnd(on) {
+  const b = $('#endBtn'); clearTimeout(endArmed);
+  b.classList.toggle('armed', on); b.textContent = on ? 'Tap again to end' : 'End session';
+  if (on) endArmed = setTimeout(() => armEnd(false), 3000);
+}
+$('#endBtn').addEventListener('click', () => { if ($('#endBtn').classList.contains('armed')) { armEnd(false); endSession(); } else armEnd(true); });
+$('#backBtn').addEventListener('click', () => { $('#doneView').hidden = true; $('#planView').hidden = false; renderPlan(); });
+document.addEventListener('keydown', e => { if (!E.running || e.target.matches('input')) return; if (e.code === 'Space') { e.preventDefault(); togglePause(); } });
+
+renderPresets(); renderPlan(); renderVoiceUI(); renderLib(); initCloud();
+$('#voiceSel').addEventListener('change', e => { S.voiceURI = e.target.value; save(); pickVoice(); voiceHeard = false; voiceStatus = ''; say('Voice selected. 5, 4, 3, 2, 1.'); });
+window.TrackPacer = {
+  on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); },
+  status, togglePause, goNow, addRest, encodeWorkout, decodeWorkout,
+  STORE, parseFlex, paceFromField, E, buildTimeline, repEvents, totals, geom, startOffset, marksFor, get plan() { return plan; }, get settings() { return S; } };
+})();
+</script>

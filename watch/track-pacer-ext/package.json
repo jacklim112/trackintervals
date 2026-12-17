@@ -1,0 +1,12 @@
+{
+  "name": "track-pacer-watch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Track Pacer workout extension for Zepp OS (Amazfit Balance and other API 3.6+ watches)",
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0"
+  },
+  "dependencies": {
+    "@zeppos/zml": "^0.0.25"
+  }
+}
