@@ -4,45 +4,58 @@ The watch part is a **workout extension**: a page you add to the watch's own **O
 
 Source: [`watch/track-pacer-ext`](../watch/track-pacer-ext). It uses the same timing engine as the web app ([`core/pacer-core.js`](../core/pacer-core.js), copied in by `npm run build:watch`).
 
-## What you need to register
+## What you need
 
-- A free **Zepp developer account** at <https://console.zepp.com> (sign in with your Zepp account).
+- A free Zepp developer account (done). The app is registered as **appId 1142120**, already set in `app.json`.
 - **Developer Mode** in the Zepp phone app: *Profile → Settings → About*, tap the Zepp icon 7 times.
+- A Windows, Mac or Linux computer for a one-time install. Signing in to Zepp opens a browser, so this step can't be done from a cloud session.
 
-Nothing is paid.
+The package is built and checked: `zeus build` succeeds and includes the 480×480 round build the Balance uses.
 
-## Build and install (on your computer)
+## Install on the watch (on your computer, about 10 minutes)
 
-The build tool talks to Zepp's servers, so it runs on your own computer, not in Claude's cloud session.
-
-1. Install Node.js 18+ and the Zepp CLI:
-
-   ```bash
-   npm i -g @zeppos/zeus-cli
-   ```
-
-2. In the console, create an app (*Mini Program*). Copy its **appId** into `watch/track-pacer-ext/app.json` in place of `1000001`.
-3. Copy the shared engine and install the watch dependencies:
+1. Install **Node.js LTS** from <https://nodejs.org> (normal installer, accept the defaults).
+2. Open a terminal (Windows: *Terminal* or *PowerShell*; Mac: *Terminal*) and run these one at a time:
 
    ```bash
-   node scripts/sync-core.mjs
+   npm install -g @zeppos/zeus-cli
    ```
 
    ```bash
-   cd watch/track-pacer-ext && npm install
+   git clone https://github.com/jacklim112/trackintervals.git
    ```
 
-4. Sign in and send it to the watch:
+   (No git? Download the ZIP from the repo's green *Code* button and unzip it instead.)
+
+   ```bash
+   cd trackintervals/watch/track-pacer-ext
+   ```
+
+   ```bash
+   npm install
+   ```
 
    ```bash
    zeus login
    ```
 
+   A browser opens. Sign in with your Zepp developer account.
+
    ```bash
    zeus preview
    ```
 
-   Pick **Amazfit Balance**, then scan the QR code with the Zepp app (*Profile → your watch → Developer Mode → Scan*).
+3. Choose **Amazfit Balance** from the list. A QR code appears in the terminal.
+4. On your phone: Zepp app → *Profile → Amazfit Balance → Developer Mode → Scan* and scan the QR code. The app installs on the watch.
+
+To update later: `git pull` in the `trackintervals` folder, then `zeus preview` again from `watch/track-pacer-ext`.
+
+## Removing it all afterwards
+
+- **From the watch:** Zepp app → *Profile → Amazfit Balance → App management*, remove Track Pacer.
+- **The Zepp tool:** see what you installed globally with `npm ls -g --depth=0`, and remove it with `npm uninstall -g @zeppos/zeus-cli`. Its sign-in is kept in a `.zepp` folder in your user folder; delete that folder too.
+- **The project:** delete the `trackintervals` folder. Its `node_modules` folder holds the downloaded packages, so nothing else is left behind.
+- **Node.js:** uninstall it like any program (Windows: *Settings → Apps*; Mac: delete it per nodejs.org's instructions).
 
 ## Use it on the watch
 
@@ -72,7 +85,7 @@ The build tool talks to Zepp's servers, so it runs on your own computer, not in 
 
 ## Not yet checked on a real watch
 
-- The extension has been tested on a simulated clock with stand-ins for the Zepp OS APIs (`tests/watch-sim.test.mjs`): buzz timing, screen text, buttons, phone settings and the off-screen case. It has not been built with `zeus` or run on a device.
+- The extension has been tested on a simulated clock with stand-ins for the Zepp OS APIs (`tests/watch-sim.test.mjs`): buzz timing, screen text, buttons, phone settings and the off-screen case. It builds with `zeus build`, but has not yet run on a device.
 - The distance unit from the workout (assumed km).
 - The vibration patterns' feel.
 

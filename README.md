@@ -13,7 +13,7 @@ Example, 400 m at 2:00 (5:00/km): the countdown starts at 0:25 to hit 100 m at 0
 
 ## Use it
 
-- **Phone:** open the GitHub Pages link (after the one-time setup in [docs/PWA.md](docs/PWA.md)) in Chrome or Firefox, then choose *Install app*. The voice needs a real browser: in-app browsers (for example inside the Claude app) have no speech.
+- **Phone:** open <https://jacklim112.github.io/trackintervals/> in Chrome or Firefox, then choose *Install app*. The voice needs a real browser: in-app browsers (for example inside the Claude app) have no speech.
 - **Watch:** see [docs/WATCH.md](docs/WATCH.md).
 
 ## Entering a session
