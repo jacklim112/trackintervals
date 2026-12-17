@@ -50,6 +50,7 @@ a { color: var(--pacer); }
 .seg button[aria-pressed="true"] { background: var(--pacer); color: var(--pacer-ink); }
 svg { display: block; width: 100%; height: auto; margin-top: 12px; }
 .note { color: var(--ink-2); font-size: 13px; margin: 8px 0 0; }
+.h2 { font: 700 20px/1.2 var(--f-display); margin: 0 0 8px; letter-spacing: .01em; }
 .legend { display: flex; gap: 14px; font-size: 13px; color: var(--ink-2); margin-top: 8px; flex-wrap: wrap; }
 .legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -89,14 +90,19 @@ textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid
       <div class="stats" id="stats"></div>
     </section>
 
-    <section class="card">
-      <div class="row" style="justify-content:space-between">
-        <div class="row"><span class="label">Lane</span><div class="seg" id="lanes" role="group" aria-label="Lane"></div></div>
-        <label class="toggle"><input type="checkbox" id="snap" checked> Snap to lane</label>
+    <section class="card" id="traceCard">
+      <h2 class="h2">Track trace</h2>
+      <div id="noGps" hidden>
+        <p class="note" style="margin-top:0"><b>No GPS was recorded in this run.</b> The watch saves your position during reps, warm-up and cool-down, but only once it has a GPS fix: wait outdoors until the watch shows <b>GPS ✓</b> before you start. Heart rate and lap times above are still recorded.</p>
       </div>
-      <svg id="map" viewBox="0 0 400 240" role="img" aria-label="Track trace"></svg>
-      <div class="legend" id="legend"></div>
-      <p class="note" id="fitNote"></p>
+      <div id="withGps">
+        <p class="note" style="margin-top:0">GPS wobbles by a few metres. As in the watch's Track Run, this page fits a standard 400 m track to your points and redraws them on the line of the lane you ran in, so distances match the lane (lane 1 = 400 m a lap, lane 2 = 407 m, lane 8 = 453 m). Choose the lane:</p>
+        <div class="seg" id="lanes" role="group" aria-label="Lane" style="margin-top:10px"></div>
+        <div style="margin-top:10px"><label class="toggle"><input type="checkbox" id="snap" checked> Redraw on the lane (off = raw GPS)</label></div>
+        <svg id="map" viewBox="0 0 400 240" role="img" aria-label="Track trace"></svg>
+        <div class="legend" id="legend"></div>
+        <p class="note" id="fitNote"></p>
+      </div>
     </section>
 
     <section class="card">
@@ -146,8 +152,16 @@ function readHash() {
   return true
 }
 
-function current() { return snap && fit ? snapToTrack(run, lane === 'watch' ? null : lane, fit) : run }
-const watchLanes = () => (run.lanes || []).map(l => l[1]).filter((l, i, a) => i === 0 || l !== a[i - 1])
+function current() { return snap && fit ? snapToTrack(lane === 'watch' ? { ...run, lanes: laneSteps() } : run, lane === 'watch' ? null : lane, fit) : run }
+// lane changes as set on the watch, ignoring lanes held under 10 s (tapping through 8 → 7 → … → 2)
+function laneSteps() {
+  const L = run.lanes || [], out = []
+  L.forEach(([t, l], i) => { const next = L[i + 1]; if (!next || next[0] - t >= 10) out.push([t, l]) })
+  if (out.length) out[0] = [0, out[0][1]] // the first lane counts from the start
+  return out.filter((x, i) => i === 0 || x[1] !== out[i - 1][1])
+}
+const watchLanes = () => laneSteps().map(l => l[1])
+
 
 function render() {
   const r = current(), laps = lapStats(r)
@@ -163,8 +177,11 @@ function render() {
     [hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '–', 'avg bpm'],
   ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')
 
-  $('lanes').innerHTML = (run.lanes && run.lanes.length ? [`<button type="button" aria-pressed="${lane === 'watch'}" data-lane="watch">As set: ${watchLanes().join('→')}</button>`] : [])
-    .concat([1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" aria-pressed="${n === lane}" data-lane="${n}">${n}</button>`)).join('')
+  const hasGps = run.pts.some(p => p[1] != null)
+  $('noGps').hidden = hasGps; $('withGps').hidden = !hasGps
+  const steps = watchLanes()
+  $('lanes').innerHTML = (steps.length ? [`<button type="button" aria-pressed="${lane === 'watch'}" data-lane="watch">${steps.length > 1 ? 'As changed on watch: lane ' + steps.join(' → ') : 'Lane ' + steps[0] + ' (set on watch)'}</button>`] : [])
+    .concat([1, 2, 3, 4, 5, 6, 7, 8].filter(n => !(steps.length === 1 && steps[0] === n)).map(n => `<button type="button" aria-pressed="${n === lane}" data-lane="${n}">${steps.length ? 'All lane ' + n : 'Lane ' + n}</button>`)).join('')
   $('snap').disabled = !fit
   $('fitNote').textContent = fit
     ? `Track found from ${fit.n} GPS points (typical GPS error ${fit.rms.toFixed(1)} m). ` + (lane === 'watch'

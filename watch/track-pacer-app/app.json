@@ -5,8 +5,8 @@
     "appName": "Track Pacer Run",
     "appType": "app",
     "version": {
-      "code": 4,
-      "name": "0.5.1"
+      "code": 5,
+      "name": "0.5.2"
     },
     "icon": "icon.png",
     "vender": "trackintervals",
@@ -48,7 +48,106 @@
     }
   },
   "i18n": {
+    "zh-CN": {
+      "appName": "Track Pacer Run"
+    },
+    "zh-TW": {
+      "appName": "Track Pacer Run"
+    },
     "en-US": {
+      "appName": "Track Pacer Run"
+    },
+    "es-ES": {
+      "appName": "Track Pacer Run"
+    },
+    "ru-RU": {
+      "appName": "Track Pacer Run"
+    },
+    "ko-KR": {
+      "appName": "Track Pacer Run"
+    },
+    "fr-FR": {
+      "appName": "Track Pacer Run"
+    },
+    "de-DE": {
+      "appName": "Track Pacer Run"
+    },
+    "id-ID": {
+      "appName": "Track Pacer Run"
+    },
+    "pl-PL": {
+      "appName": "Track Pacer Run"
+    },
+    "it-IT": {
+      "appName": "Track Pacer Run"
+    },
+    "ja-JP": {
+      "appName": "Track Pacer Run"
+    },
+    "th-TH": {
+      "appName": "Track Pacer Run"
+    },
+    "ar-EG": {
+      "appName": "Track Pacer Run"
+    },
+    "vi-VN": {
+      "appName": "Track Pacer Run"
+    },
+    "pt-PT": {
+      "appName": "Track Pacer Run"
+    },
+    "nl-NL": {
+      "appName": "Track Pacer Run"
+    },
+    "tr-TR": {
+      "appName": "Track Pacer Run"
+    },
+    "uk-UA": {
+      "appName": "Track Pacer Run"
+    },
+    "iw-IL": {
+      "appName": "Track Pacer Run"
+    },
+    "pt-BR": {
+      "appName": "Track Pacer Run"
+    },
+    "ro-RO": {
+      "appName": "Track Pacer Run"
+    },
+    "cs-CZ": {
+      "appName": "Track Pacer Run"
+    },
+    "el-GR": {
+      "appName": "Track Pacer Run"
+    },
+    "sr-RS": {
+      "appName": "Track Pacer Run"
+    },
+    "ca-ES": {
+      "appName": "Track Pacer Run"
+    },
+    "fi-FI": {
+      "appName": "Track Pacer Run"
+    },
+    "nb-NO": {
+      "appName": "Track Pacer Run"
+    },
+    "da-DK": {
+      "appName": "Track Pacer Run"
+    },
+    "sv-SE": {
+      "appName": "Track Pacer Run"
+    },
+    "hu-HU": {
+      "appName": "Track Pacer Run"
+    },
+    "ms-MY": {
+      "appName": "Track Pacer Run"
+    },
+    "sk-SK": {
+      "appName": "Track Pacer Run"
+    },
+    "hi-IN": {
       "appName": "Track Pacer Run"
     }
   },

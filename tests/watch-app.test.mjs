@@ -390,7 +390,7 @@ test('workout menu on the watch: pick 800s, change pace and reps, use it', async
   assert.equal(w.text('pName'), 'Ladder')
   assert.equal(w.page.state.w.pReps.visible, false)
   w.tap('USE')
-  assert.match(w.text('line1'), /400 · 800 · 2×1200 · 800 · 400/)
+  assert.match(w.text('line1'), /400 · 800 · 3×1200 · 800 · 400/)
   // the workout can't be swapped mid-session
   w.press('UP'); w.swipe('down'); w.page.state.w.cWorkout.click_func()
   assert.equal(w.page.state.view, 'settings')

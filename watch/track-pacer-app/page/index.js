@@ -373,8 +373,11 @@ Page(
       this.setSetting('lane', lane)
       if (this.active()) {
         const t = Math.round((Date.now() - st.t0) / 100) / 10
+        // taps in quick succession (8 → 7 → … → 2) count as one change, at the last tap
         const last = st.lanes[st.lanes.length - 1]
-        if (last && Math.abs(last[0] - t) < 0.05) last[1] = lane; else st.lanes.push([t, lane])
+        if (last && t - last[0] < 10) { last[1] = lane; if (st.lanes.length > 1) last[0] = t } else st.lanes.push([t, lane])
+        const prev = st.lanes[st.lanes.length - 2]
+        if (prev && prev[1] === st.lanes[st.lanes.length - 1][1]) st.lanes.pop()
         this.saveSession(true)
       }
       buzz('tick')

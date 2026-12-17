@@ -9,6 +9,8 @@ const DEFAULT_CODE = '12x400@2:00r1:00'
 const DEFAULTS = { cueEvery: 100, countLen: 5, restMode: 'auto', leadIn: 10, lane: 1 }
 const SITE = 'https://jacklim112.github.io/trackintervals/run.html'
 const pad = n => String(n).padStart(2, '0')
+// 12 × 400 m, or 200 · 400 · 600 · 800 · 600 · 400 · 200 for mixed sessions
+const shape = blocks => !blocks ? '' : blocks.length === 1 ? `${blocks[0].reps} × ${blocks[0].dist} m` : blocks.map(b => (b.reps > 1 ? `${b.reps}×` : '') + b.dist).join(' · ') + ' m'
 const when = ms => { const d = new Date(ms); return `${d.toDateString().slice(0, 10)} · ${pad(d.getHours())}:${pad(d.getMinutes())}` }
 
 /* Colours of the Track Pacer web app (light theme). */
@@ -60,7 +62,7 @@ AppSettingsPage({
       // the current workout, as on the watch
       View({ style: { background: K.dark, borderRadius: '16px', padding: '18px 18px 16px', marginBottom: '14px' } }, [
         Text({ style: { fontSize: '12px', color: '#93A7B6', letterSpacing: '1px' } }, 'WORKOUT ON YOUR WATCH'),
-        View({ style: { margin: '6px 0 4px' } }, [Text({ bold: true, style: { fontSize: '26px', color: '#E7EEF3', fontFamily: 'monospace' } }, code)]),
+        View({ style: { margin: '6px 0 4px' } }, [Text({ bold: true, style: { fontSize: '26px', color: '#E7EEF3' } }, shape(blocks) || code)]),
         Text({ style: { fontSize: '14px', color: K.mint } }, t ? `${t.reps} reps · ${(t.dist / 1000).toFixed(2)} km · about ${fmt(t.total)} with rest` : 'This code has an error'),
         lapSec != null
           ? View({ style: { display: 'flex', flexDirection: 'row', alignItems: 'center', marginTop: '14px' } }, [
@@ -78,10 +80,13 @@ AppSettingsPage({
           return chip(p.build ? p.name : presetTitle(p), pcode === code, () => this.put('workoutCode', pcode))
         })),
         note(`Uses the pace above (${fmt(lapSec || 120)} per 400 m). Rests: 1:00 after reps under 800 m, 2:00 from 800 m. The same menu is on the watch: swipe to Settings and tap the workout.`),
-        label('Or paste a workout code'),
+        label('Workout code'),
         TextInput({
+          label: 'Tap to type or paste a code',
           placeholder: 'e.g. 12x400@2:00r1:00',
-          value: '',
+          value: code,
+          labelStyle: { fontSize: '13px', color: K.dim },
+          subStyle: { fontSize: '16px', color: K.ink, fontFamily: 'monospace', background: K.soft, padding: '10px', borderRadius: '8px', wordBreak: 'break-all' },
           onChange: val => { try { this.put('workoutCode', encodeWorkout(decodeWorkout(val))) } catch (e) {} },
         }),
         note('From the Track Pacer web app: "Workout code for the watch". Pace is per 400 m (add /km for per km); r = rest between reps, | = rest before the next block.'),

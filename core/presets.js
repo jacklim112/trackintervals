@@ -12,7 +12,7 @@ export const PRESETS = [
   { id: '1000', name: '1000 m repeats', reps: 5, dist: 1000 },
   { id: '1200', name: '1200 m repeats', reps: 4, dist: 1200 },
   { id: '1600', name: '1600 m repeats', reps: 3, dist: 1600 },
-  { id: 'ladder', name: 'Ladder', detail: '400-800-1200-1200-800-400', build: l => [block(1, 400, l), block(1, 800, l), block(2, 1200, l), block(1, 800, l), block(1, 400, l)] },
+  { id: 'ladder', name: 'Ladder', detail: '400-800-1200 ×3-800-400', build: l => [block(1, 400, l), block(1, 800, l), block(3, 1200, l), block(1, 800, l), block(1, 400, l)] },
   { id: 'pyramid', name: 'Pyramid', detail: '200-400-600-800-600-400-200', build: l => [200, 400, 600, 800, 600, 400, 200].map(d => block(1, d, l)) },
   { id: 'cutdown', name: 'Cut-down 800s', detail: '2 each at pace, −2 s, −4 s per 400', build: l => [block(2, 800, l), block(2, 800, l - 2), block(2, 800, l - 4)] },
 ]

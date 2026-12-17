@@ -33,7 +33,7 @@ The same actions are on the screen as buttons. If a button does something differ
 2. **Heart rate & pace**: heart rate, live pace per 400 m and per km (from the last ~8 s of GPS), and this lap's time, distance and average pace.
 3. **Settings**:
    - **Lane − / +** at any time. Each change is saved with its time, so the run page draws each part of the run in the lane you were in. For example: warm-up in lane 8, switch to lane 2 for the reps, back to lane 8 for the cool-down.
-   - **Workout menu** (before you start): 400, 200, 300, 600, 800, 1000, 1200 and 1600 m repeats, Ladder, Pyramid and Cut-down 800s. Use ‹ › to browse and − / + to change the pace per 400 m and the number of reps, then **USE**.
+   - **Workout menu** (before you start): 400, 200, 300, 600, 800, 1000, 1200 and 1600 m repeats, Ladder (400-800-1200 ×3-800-400), Pyramid and Cut-down 800s. Use ‹ › to browse and − / + to change the pace per 400 m and the number of reps, then **USE**.
    - **Warm-up**, **Cool-down** and **Record GPS + HR** switches.
 
 The dots on the right show which page you're on. A sideways swipe goes back to the pacer. During a session a swipe never closes the app; the buttons work from every page.
