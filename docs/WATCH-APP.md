@@ -21,6 +21,10 @@ With recording on, the start screen waits for a GPS lock, like Zepp's own workou
 
 To start without GPS (indoors, or if you're in a hurry), press the top button twice within 4 s. With recording off there's no wait.
 
+## The ring
+
+During a rep the green ring fills as the ghost runs the rep. Pips on the ring mark every 100 m (or every cue distance you chose); the finish is the top. The next mark is a big white pip that turns amber in its last 5 s, the same moment the 5-4-3-2-1 starts. Marks already passed show as small notches. In a rest the ring is amber and counts down the rest.
+
 ## Buttons
 
 | Button | Idle | Warm-up / cool-down | Rep | Rest |

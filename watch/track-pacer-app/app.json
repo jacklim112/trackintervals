@@ -5,8 +5,8 @@
     "appName": "Track Pacer Run",
     "appType": "app",
     "version": {
-      "code": 9,
-      "name": "0.5.6"
+      "code": 10,
+      "name": "0.5.7"
     },
     "icon": "icon.png",
     "vender": "trackintervals",

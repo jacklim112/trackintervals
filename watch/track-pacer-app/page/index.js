@@ -36,6 +36,7 @@ const C = {
   rest: 0xf5a524, red: 0xf97066, btn: 0x183044, btnPress: 0x24394b, heart: 0xf97066,
 }
 const DEFAULT_CODE = '12x400@2:00r1:00'
+const MAX_PIPS = 40
 const GO_COUNT = 3
 const RESUME_MAX_MS = 4 * 3600 * 1000 // reopen within 4 h = carry on the session
 const CHUNK = 1800
@@ -246,6 +247,12 @@ Page(
       W.ringBg = createWidget(widget.ARC, { x: px(6), y: px(6), w: px(468), h: px(468), radius: px(234), start_angle: -90, end_angle: 270, line_width: px(10), color: C.ring })
       W.ring = createWidget(widget.ARC, { x: px(6), y: px(6), w: px(468), h: px(468), radius: px(234), start_angle: -90, end_angle: -90, line_width: px(10), color: C.pacer })
       G.main.push(W.ringBg, W.ring)
+      // pips on the ring at every 100 m mark of the rep (a pool, placed per rep)
+      W.pips = []
+      for (let i = 0; i < MAX_PIPS; i++) {
+        const c = createWidget(widget.CIRCLE, { center_x: px(240), center_y: px(11), radius: px(5), color: C.dim })
+        c._vis = true; this.setVis(c, false); W.pips.push(c)
+      }
       W.top = T('main', 62, 40, 30, C.dim)
       W.phase = T('main', 100, 36, 28, C.pacer)
       W.big = T('main', 140, 140, 112, C.ink)
@@ -297,7 +304,7 @@ Page(
       B('picker', 254, 380, 130, 66, 'Back', () => this.show('settings'))
 
       // page dots (pacer / heart rate / settings)
-      W.dots = VIEWS.map((v, i) => createWidget(widget.CIRCLE, { center_x: px(458), center_y: px(222 + i * 18), radius: px(5), color: C.ring }))
+      W.dots = VIEWS.map((v, i) => createWidget(widget.CIRCLE, { center_x: px(444), center_y: px(222 + i * 18), radius: px(5), color: C.ring }))
 
       onKey({ callback: (key, ev) => this.onKey(key, ev) })
       safe(() => onGesture({ callback: ev => this.onGesture(ev) }))
@@ -721,6 +728,7 @@ Page(
     render() {
       const st = this.state
       if (!st.w.top) return
+      this.renderPips()
       if (st.view === 'stats') return this.renderStats()
       if (st.view === 'settings') return this.renderSettings()
       if (st.view === 'picker') return this.renderPicker()
@@ -836,6 +844,28 @@ Page(
         this.setRing(v.progress, C.rest)
         this.buttons('two', R.paused ? 'Resume' : 'Pause', 'Go')
       }
+    },
+    /* The 100 m marks of the current rep as pips on the ring: passed ones are cut into the
+       green, the next one is big and white (amber in its last 5 s), the rest are small. */
+    renderPips() {
+      const st = this.state, R = st.runner, W = st.w
+      const v = st.view === 'main' && st.phase === 'intervals' && R && !R.done ? R.view() : null
+      const s = v && v.type === 'rep' ? v.seg : null
+      const marks = s ? s.marks.filter(m => m.d < s.dist - 1e-6) : []
+      const show = marks.length <= MAX_PIPS
+      const next = v && v.nextMark
+      W.pips.forEach((c, i) => {
+        const m = show ? marks[i] : null
+        this.setVis(c, !!m)
+        if (!m) return
+        const a = (m.d / s.dist) * 2 * Math.PI, cx = Math.round(240 + 229 * Math.sin(a)), cy = Math.round(240 - 229 * Math.cos(a))
+        const passed = m.t <= v.vt + 1e-6, isNext = next && m === next
+        const soon = isNext && next.t - v.vt <= 5
+        const r = isNext ? 9 : passed ? 3 : 5, color = soon ? C.rest : isNext ? C.ink : passed ? C.bg : C.dim
+        if (c._cx === cx && c._cy === cy && c._r === r && c._c === color) return
+        c._cx = cx; c._cy = cy; c._r = r; c._c = color
+        c.setProperty(prop.MORE, { center_x: px(cx), center_y: px(cy), radius: px(r), color })
+      })
     },
     reset() {
       const st = this.state

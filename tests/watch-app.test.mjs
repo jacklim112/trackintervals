@@ -549,3 +549,30 @@ test('no GPS: two presses start anyway', async () => {
   w.press('SELECT'); w.run(500); w.press('SELECT')
   assert.equal(w.page.state.phase, 'warmup')
 })
+
+test('pips on the ring mark every 100 m of the rep; the next one is big, amber in its last 5 s', async () => {
+  const w = await boot({ settings: { warmup: false } })
+  w.press('SELECT')
+  w.run(10_000 + 10_000) // 10 s into a 2:00 400
+  const pips = () => w.page.state.w.pips.filter(p => p.visible)
+  let p = pips()
+  assert.equal(p.length, 3, '100, 200, 300 m (the finish is the top of the ring)')
+  assert.deepEqual([p[0].center_x, p[0].center_y], [469, 240], '100 m at 3 o\'clock')
+  assert.deepEqual([p[1].center_x, p[1].center_y], [240, 469], '200 m at 6 o\'clock')
+  assert.equal(p[0].radius, 9, 'next mark big')
+  assert.equal(p[1].radius, 5)
+  w.run(16_000) // 4 s before 100 m
+  assert.equal(pips()[0].color, 0xf5a524, 'amber as it comes up')
+  w.run(5_000) // past 100 m
+  p = pips()
+  assert.equal(p[0].radius, 3, 'passed: a small notch')
+  assert.equal(p[1].radius, 9, '200 m is next')
+  // other pages and rests: no pips
+  w.swipe('up'); w.run(200)
+  assert.equal(pips().length, 0)
+  w.swipe('left'); w.run(200)
+  assert.equal(pips().length, 3)
+  w.run(90_000) // into the rest
+  assert.equal(w.page.state.runner.current().type, 'rest')
+  assert.equal(pips().length, 0)
+})
