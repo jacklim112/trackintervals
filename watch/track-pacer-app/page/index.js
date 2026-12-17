@@ -1,9 +1,9 @@
 /*
  * Track Pacer Run: standalone Zepp OS app (Amazfit Balance).
  *
- * Buttons (the watch's own):  top = Pause / Resume   bottom = Next
+ * Buttons (the watch's own):  top = Next   bottom = Pause / Resume
  *   Next: start the session -> (warm-up) -> 3-2-1-GO into rep 1 -> skip a rest (3-2-1-GO)
- *         -> after the last rep: cool-down -> finish.   Hold top = end the session.
+ *         -> after the last rep: cool-down -> finish.   Hold bottom = end the session.
  * The same actions are on screen as taps.
  *
  * If "Record" is on, it records GPS + heart rate once a second. Positions are left out
@@ -111,7 +111,8 @@ function describe(blocks) {
   const pace = allSame ? `@ ${fmtPace(blocks[0].pace * 0.4)} per 400 m` : 'mixed paces'
   return { shape, pace, total: `${(t.dist / 1000).toFixed(1)} km · about ${fmt(t.total)}` }
 }
-const keySide = key => (key === KEY_UP || key === KEY_SELECT || key === KEY_HOME ? 'top' : key === KEY_DOWN || key === KEY_SHORTCUT || key === KEY_BACK ? 'bottom' : null)
+// top button = Next, bottom button = Pause / Resume (hold = end)
+const keySide = key => (key === KEY_UP || key === KEY_SELECT || key === KEY_HOME ? 'next' : key === KEY_DOWN || key === KEY_SHORTCUT || key === KEY_BACK ? 'pause' : null)
 
 Page(
   BasePage({
@@ -185,13 +186,13 @@ Page(
       if (!side) { st.note = { text: `Key ${key}: not used`, until: Date.now() + 2000 }; return false }
       const active = st.phase !== 'idle' && st.phase !== 'done'
       if (ev === KEY_EVENT_LONG_PRESS) {
-        if (side === 'top' && active) { this.finish(); return true }
+        if (side === 'pause' && active) { this.finish(); return true }
         return active
       }
       if (ev !== KEY_EVENT_CLICK) return active
-      if (side === 'bottom') { this.next(); return true }
+      if (side === 'next') { this.next(); return true }
       if (active) { this.togglePause(); return true }
-      return false // idle / done: top button keeps its normal job
+      return false // idle / done: bottom button keeps its normal job
     },
 
     next() {
@@ -426,7 +427,7 @@ Page(
 
       if (st.phase === 'idle') {
         const shortShape = d.shape.length <= 14
-        this.texts('TRACK PACER', st.error || `Bottom button to start · ${gps}`, st.error ? C.red : C.pacer,
+        this.texts('TRACK PACER', st.error || `Top button to start · ${gps}`, st.error ? C.red : C.pacer,
           shortShape ? d.shape.replace(' m', '') : '', C.ink, shortShape ? d.pace : d.shape, shortShape ? d.total : `${d.pace} · ${d.total}`)
         this.setRing(0, C.pacer)
         this.buttons('one', 'START')
@@ -435,7 +436,7 @@ Page(
       if (st.phase === 'done') {
         const s = st.summary || {}
         const send = st.send
-        const sendText = !this.opt('record') ? 'Not recorded' : !send ? '' : send.busy ? `Sending to phone ${send.done}/${send.of}…` : send.ok ? 'On your phone: Zepp › Track Pacer Run' : 'Phone not reached: bottom button to retry'
+        const sendText = !this.opt('record') ? 'Not recorded' : !send ? '' : send.busy ? `Sending to phone ${send.done}/${send.of}…` : send.ok ? 'On your phone: Zepp › Track Pacer Run' : 'Phone not reached: top button to retry'
         this.texts('SESSION COMPLETE', sendText, send && !send.ok && !send.busy ? C.rest : C.pacer, 'DONE', C.pacer,
           `${s.reps || 0}/${s.of || 0} reps${s.km != null ? ` · ${s.km.toFixed(2)} km` : ''}`, s.time ? `Total ${fmt(s.time)}` : d.shape)
         this.setRing(1, C.pacer)
@@ -446,14 +447,14 @@ Page(
       const since = Math.max(0, (now - st.phaseAt - st.heldTotal - (st.held ? now - st.heldAt : 0)) / 1000)
       if (st.phase === 'warmup' || st.phase === 'cooldown') {
         const wu = st.phase === 'warmup'
-        this.texts(wu ? 'WARM-UP' : 'COOL-DOWN', st.held ? 'PAUSED' : note || (wu ? 'Bottom: 3-2-1-GO into rep 1' : 'Bottom button to finish'), st.held ? C.rest : C.pacer,
+        this.texts(wu ? 'WARM-UP' : 'COOL-DOWN', st.held ? 'PAUSED' : note || (wu ? 'Top: 3-2-1-GO into rep 1' : 'Top button to finish'), st.held ? C.rest : C.pacer,
           fmt(since), C.ink, wu ? `Next ${d.shape}` : `${d.shape} done`, gps)
         this.setRing(wu ? 0 : 1, C.pacer)
         this.buttons('two', st.held ? 'Resume' : 'Pause', wu ? 'Go' : 'Finish')
         return
       }
       if (st.phase === 'cdPrompt') {
-        this.texts('INTERVALS DONE', 'Bottom button: cool-down', C.rest, 'DONE', C.pacer, d.shape, 'Hold top button to finish now')
+        this.texts('INTERVALS DONE', 'Top button: cool-down', C.rest, 'DONE', C.pacer, d.shape, 'Hold bottom button to finish now')
         this.setRing(1, C.pacer)
         this.buttons('two', 'Finish', 'Cool-down')
         W.btnL.setProperty(prop.MORE, { click_func: () => this.finish() })
@@ -472,11 +473,11 @@ Page(
         this.buttons('two', R.paused ? 'Resume' : 'Pause', null)
       } else {
         const waiting = v.waiting
-        const phase = R.paused ? 'PAUSED' : v.type === 'lead' ? 'GET READY' : waiting ? 'READY: bottom = GO' : note || 'REST · bottom = GO'
+        const phase = R.paused ? 'PAUSED' : v.type === 'lead' ? 'GET READY' : waiting ? 'READY: top = GO' : note || 'REST · top = GO'
         const rem = Math.max(0, Math.ceil(v.remaining - 1e-9))
         this.texts(top, phase, R.paused || waiting ? C.rest : C.ink,
           flashing ? st.flash.text : waiting ? `+${fmt(-v.remaining)}` : fmt(rem), flashing ? C.pacer : C.ink,
-          rep ? `Next ${rep.dist} m @ ${fmtPace(rep.pace * 0.4)}` : '', 'Hold top button to end')
+          rep ? `Next ${rep.dist} m @ ${fmtPace(rep.pace * 0.4)}` : '', 'Hold bottom button to end')
         this.setRing(v.progress, C.rest)
         this.buttons('two', R.paused ? 'Resume' : 'Pause', 'Go')
       }

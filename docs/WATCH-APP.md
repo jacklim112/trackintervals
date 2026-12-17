@@ -19,13 +19,13 @@ The workout extension ([WATCH.md](WATCH.md)) stays as the fallback. Use it when 
 
 | Button | Idle | Warm-up / cool-down | Rep | Rest |
 |---|---|---|---|---|
-| **Bottom** (Next) | Start the session | Warm-up: 3-2-1-GO into rep 1. Cool-down: finish | (gentle tick, nothing else) | Skip: 3-2-1-GO into the next rep |
-| **Top** (Pause) | Watch's normal job | Pause / resume the clock | Pause / resume the pacer | Pause / resume |
-| **Hold top** | | End the session | End the session | End the session |
+| **Top** (Next) | Start the session | Warm-up: 3-2-1-GO into rep 1. Cool-down: finish | (gentle tick, nothing else) | Skip: 3-2-1-GO into the next rep |
+| **Bottom** (Pause) | Watch's normal job | Pause / resume the clock | Pause / resume the pacer | Pause / resume |
+| **Hold bottom** | | End the session | End the session | End the session |
 
 The same actions are on the screen as buttons. If a button does something different on your watch, its key name appears briefly at the top of the screen ("Key …: not used"); send that to me and I'll map it.
 
-After the last rep the app shows **INTERVALS DONE**. Press the bottom button for the cool-down, or hold the top button to finish straight away.
+After the last rep the app shows **INTERVALS DONE**. Press the top button for the cool-down, or hold the bottom button to finish straight away.
 
 ## Recording
 
@@ -36,7 +36,7 @@ After the last rep the app shows **INTERVALS DONE**. Press the bottom button for
 
 ## Getting the run onto Strava
 
-1. When you finish, the watch sends the run to the phone. The done screen says "On your phone". If the phone was out of reach, it says "Phone not reached": press the bottom button (SEND AGAIN) with the phone nearby.
+1. When you finish, the watch sends the run to the phone. The done screen says "On your phone". If the phone was out of reach, it says "Phone not reached": press the top button (SEND AGAIN) with the phone nearby.
 2. On the phone: **Zepp app › Profile › Amazfit Balance › App settings › Track Pacer Run › Your runs**. Tap the run. It opens <https://jacklim112.github.io/trackintervals/run.html> with the run in the link.
 3. The page shows each rep's time against its target, the GPS distance, your pace per 400 m and heart rate, and the trace on the track.
 4. **Lane:** pick the lane you ran in (1–8). The page fits the standard 400 m track shape to your GPS points and moves them onto that lane's line, as Track Run does. A 400 in lane 2 then measures 407 m and in lane 8 453 m (the standard staggers). Turn off *Snap to lane* to see and download the raw GPS.
@@ -48,7 +48,7 @@ The run is packed into the link itself (about 4 KB for a short session and up to
 
 - **Workout:** code or preset, as in the extension.
 - **Cues:** buzz every 100/200/400 m; a 5 s or 3 s countdown; after a rest, auto-start or tap to start.
-- **Warm-up first / Cool-down after:** On by default. With warm-up off, the bottom button starts a get-ready countdown (10/20/30 s) into rep 1.
+- **Warm-up first / Cool-down after:** On by default. With warm-up off, the top button starts a get-ready countdown (10/20/30 s) into rep 1.
 - **Record GPS + heart rate:** On by default.
 - **Lane:** your usual lane. You can change it on the run page.
 

@@ -90,7 +90,7 @@ AppSettingsPage({
         ])) : [note('No runs yet. Finish a session with Record on and it appears here (keep the phone near the watch).')]),
         note('Opens the run in your browser: laps vs targets, the track trace in your lane, and a .tcx file to upload at strava.com/upload.'),
       ]),
-      note('Watch buttons: top = Pause / Resume, bottom = Next (start, warm-up → 3-2-1-GO into rep 1, skip a rest, cool-down, finish). Hold the top button to end the session.'),
+      note('Watch buttons: top = Next (start, warm-up → 3-2-1-GO into rep 1, skip a rest, cool-down, finish), bottom = Pause / Resume. Hold the bottom button to end the session.'),
       note('Changes reach the watch the next time Track Pacer Run opens with the phone connected. The watch keeps the last workout, so it also works without the phone.'),
     ])
   },
