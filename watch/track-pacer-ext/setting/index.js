@@ -66,8 +66,10 @@ AppSettingsPage({
         Select({ title: 'Buzz into every', options: [{ name: '100 m', value: '100' }, { name: '200 m', value: '200' }, { name: '400 m', value: '400' }], value: String(st.cueEvery), onChange: v => this.setSetting('cueEvery', +v) }),
         Select({ title: 'Countdown', options: [{ name: '5 s', value: '5' }, { name: '3 s', value: '3' }], value: String(st.countLen), onChange: v => this.setSetting('countLen', +v) }),
         Select({ title: 'After rest', options: [{ name: 'Auto-start', value: 'auto' }, { name: 'Tap to start', value: 'manual' }], value: st.restMode, onChange: v => this.setSetting('restMode', v) }),
+        Select({ title: 'Start the pacer', options: [{ name: 'With the workout (GO)', value: 'auto' }, { name: 'When I tap START', value: 'tap' }], value: st.autoStart === false ? 'tap' : 'auto', onChange: v => this.setSetting('autoStart', v === 'auto') }),
         Select({ title: 'Get-ready time', options: [{ name: '10 s', value: '10' }, { name: '20 s', value: '20' }, { name: '30 s', value: '30' }], value: String(st.leadIn), onChange: v => this.setSetting('leadIn', +v) }),
       ]),
+      note('With the workout: the pacer starts when you press GO, and rep 1 begins after the get-ready time. If the workout has been going for over a minute (a warm-up), tap START instead.'),
       note('Changes reach the watch when Track Pacer is open in a workout and the phone is connected. The watch keeps the last workout, so it also works without the phone.'),
     ])
   },

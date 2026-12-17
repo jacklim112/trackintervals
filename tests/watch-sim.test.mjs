@@ -160,3 +160,59 @@ test('cues missed while the page was off screen are not buzzed late', async () =
   w.run(15_000) // next cue: 55 s count
   assert.ok(w.sim.buzzes.length > n)
 })
+
+test('starts by itself when the workout starts (GO), timed from the workout clock', async () => {
+  const w = await boot()
+  w.run(3000)
+  assert.equal(w.text('phase'), 'Press GO: pacer starts with it')
+  w.sim.workoutStartedAt = w.sim.now + 37 // GO pressed between ticks
+  const go = w.sim.workoutStartedAt
+  w.run(4000)
+  assert.equal(w.W().start.visible, false, 'pacer running')
+  w.run(10_000 + 30_200 - 4000)
+  const rel = w.sim.buzzes.map(b => (b.at - go - 10_000) / 1000)
+  const want = [-5, -4, -3, -2, -1, 0, 25, 26, 27, 28, 29, 30]
+  assert.equal(rel.length, want.length)
+  rel.forEach((t, i) => assert.ok(Math.abs(t - want[i]) <= 0.15, `buzz ${i} at ${t}, due ${want[i]}`))
+})
+
+test('joins a workout started while the page was off screen, without late buzzes', async () => {
+  const w = await boot()
+  w.timers.forEach(t => (t.on = false))
+  w.sim.workoutStartedAt = w.sim.now
+  w.sim.now += 13_000 // page shown 13 s after GO: lead-in over, 3 s into rep 1
+  w.timers.forEach(t => { t.on = true; t.next = 0 })
+  w.run(2500)
+  assert.equal(w.text('top'), 'REP 1/12 · 400 m')
+  assert.match(w.text('phase'), /^RUN/)
+  assert.equal(w.sim.buzzes.length, 0, 'missed lead-in cues are not buzzed')
+})
+
+test('a workout running for over a minute (warm-up) waits for START', async () => {
+  const w = await boot()
+  w.sim.workoutStartedAt = w.sim.now - 600_000
+  w.run(3000)
+  assert.equal(w.W().start.visible, true)
+  assert.equal(w.text('phase'), 'Tap START at the line')
+  w.W().start.click_func()
+  w.run(1000)
+  assert.equal(w.text('phase'), 'GET READY')
+})
+
+test('auto-start can be turned off from the phone', async () => {
+  const w = await boot({ code: '12x400@2:00r1:00', settings: { autoStart: false } })
+  w.sim.workoutStartedAt = w.sim.now
+  w.run(5000)
+  assert.equal(w.W().start.visible, true)
+})
+
+test('tapping START before GO asks for GO instead of running unrecorded', async () => {
+  const w = await boot()
+  w.run(1000)
+  w.W().start.click_func()
+  assert.equal(w.W().start.visible, true)
+  assert.match(w.text('phase'), /^Press GO first/)
+  w.sim.workoutStartedAt = w.sim.now
+  w.run(3000)
+  assert.equal(w.W().start.visible, false)
+})

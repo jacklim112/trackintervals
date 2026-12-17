@@ -6,6 +6,10 @@
  * Tap START at the line: it counts you in, then buzzes 5-4-3-2-1 into every
  * 100 m mark at your target pace, through every rep and rest.
  *
+ * It starts by itself when you press GO on the workout, timed from the workout clock,
+ * so rep 1 begins after the get-ready time. (An extension cannot start the workout.)
+ * Tapping START starts the pacer by hand, e.g. after a warm-up in the same workout.
+ *
  * Platform limits (Zepp docs): no physical buttons, no swipes inside the page;
  * taps work. Timers stop while this page is not on screen, so keep it showing.
  */
@@ -60,6 +64,23 @@ function readDistanceM(cb) {
   } catch (e) { cb(null) }
 }
 
+/* ---------- workout clock ("1:15:15" or "12:34"), in whole seconds ---------- */
+function parseClock(str) {
+  const parts = String(str).trim().split(':').map(Number)
+  if (!parts.length || parts.some(n => !isFinite(n))) return null
+  return parts.reduce((a, n) => a * 60 + n, 0)
+}
+function readWorkoutSec(cb) {
+  try {
+    getSportData({ type: 'duration' }, r => {
+      if (!r || r.code !== 0) return cb(null)
+      try { const [{ duration }] = JSON.parse(r.data); cb(parseClock(duration)) } catch (e) { cb(null) }
+    })
+  } catch (e) { cb(null) }
+}
+// Join the workout automatically only if it started this recently (else it's a warm-up: tap START).
+const AUTO_JOIN_MAX_S = 60
+
 function loadConfig() {
   let code = DEFAULT_CODE, settings = { ...DEFAULT_SETTINGS }
   try { code = storage.getItem('workoutCode', DEFAULT_CODE) || DEFAULT_CODE } catch (e) {}
@@ -77,7 +98,10 @@ function describe(blocks) {
 
 DataWidget(
   BasePage({
-    state: { timer: null, runner: null, blocks: null, settings: null, w: {}, gpsAt: null, gpsNow: null, lastGps: 0, error: '' },
+    state: {
+      timer: null, runner: null, blocks: null, settings: null, w: {}, gpsAt: null, gpsNow: null, lastGps: 0, error: '',
+      workoutSec: null, clockSeen: null, lastClockPoll: 0, autoDone: false, clockBusy: false,
+    },
 
     onInit() {
       this.applyConfig(loadConfig())
@@ -127,9 +151,43 @@ DataWidget(
       })
       W.start = createWidget(widget.BUTTON, {
         x: px(110), y: px(362), w: px(260), h: px(76), radius: px(38), text: 'START', text_size: px(36), color: C.bg,
-        normal_color: C.pacer, press_color: 0x2bb39a, click_func: () => this.startSession(),
+        normal_color: C.pacer, press_color: 0x2bb39a, click_func: () => this.onStartTap(),
       })
       this.showIdle()
+      clearInterval(this.state.timer)
+      this.state.timer = setInterval(() => this.loop(), 100)
+    },
+
+    autoStartOn() { return this.state.settings.autoStart !== false },
+
+    /* Watch the workout clock while idle. When the workout starts (GO), wait for the clock to
+       tick over so we know the start to within ~0.1 s, then start the pacer backdated to GO. */
+    idleTick(now) {
+      const st = this.state
+      if (st.clockBusy || now - st.lastClockPoll < (st.clockSeen ? 100 : 500)) return
+      st.lastClockPoll = now; st.clockBusy = true
+      readWorkoutSec(sec => {
+        st.clockBusy = false
+        const t = Date.now()
+        const was = st.workoutSec
+        st.workoutSec = sec
+        if (st.runner || st.autoDone || !this.autoStartOn()) return this.idleHint()
+        if (sec == null || sec <= 0) { st.clockSeen = null; return this.idleHint() }
+        if (sec > AUTO_JOIN_MAX_S) { st.autoDone = true; return this.idleHint() }
+        if (!st.clockSeen) { st.clockSeen = { sec, at: t }; return }
+        if (sec !== st.clockSeen.sec || t - st.clockSeen.at > 1500) {
+          // clock just ticked to `sec` (or is paused): GO was `sec` seconds ago
+          st.autoDone = true; st.clockSeen = null
+          this.startSession(t - sec * 1000)
+        }
+      })
+    },
+    idleHint() {
+      const st = this.state, W = st.w
+      if (st.runner || !W.phase || st.error) return
+      const running = st.workoutSec != null && st.workoutSec > 0
+      const msg = !this.autoStartOn() || running ? 'Tap START at the line' : 'Press GO: pacer starts with it'
+      if (msg !== st.hint) { st.hint = msg; this.setText(W.phase, msg, C.pacer) }
     },
 
     setText(wd, text, color) { const o = { text }; if (color != null) o.color = color; wd.setProperty(prop.MORE, o) },
@@ -142,26 +200,38 @@ DataWidget(
       const W = this.state.w; if (!W.top) return
       const d = describe(this.state.blocks)
       this.setText(W.top, 'TRACK PACER', C.dim)
+      this.state.hint = null
       this.setText(W.phase, this.state.error || 'Tap START at the line', this.state.error ? C.red : C.pacer)
       this.setText(W.big, d.shape.length > 14 ? '' : d.shape.replace(' m', ''), C.ink)
       this.setText(W.line1, d.shape.length > 14 ? d.shape : d.pace, C.ink)
       this.setText(W.line2, d.shape.length > 14 ? `${d.pace} · ${d.total}` : d.total, C.dim)
       this.setRing(0, C.pacer)
       this.setVis(W.btnL, false); this.setVis(W.btnR, false); this.setVis(W.start, true)
+      this.idleHint()
     },
 
-    startSession() {
+    onStartTap() {
       const st = this.state
+      // Workout not started yet: the pacer would run but nothing would be recorded.
+      if (this.autoStartOn() && st.workoutSec === 0) {
+        st.hint = 'Press GO first'
+        this.setText(st.w.phase, 'Press GO first: pacer starts with it', C.rest)
+        buzz('ten')
+        return
+      }
+      this.startSession()
+    },
+    startSession(at) {
+      const st = this.state
+      st.autoDone = true
       st.runner = createRunner(st.blocks, st.settings)
       const W = st.w
       this.setVis(W.start, false); this.setVis(W.btnL, true); this.setVis(W.btnR, true)
-      this.handle(st.runner.start(Date.now()))
-      clearInterval(st.timer)
-      st.timer = setInterval(() => this.loop(), 100)
+      st.runner.start(at != null ? at : Date.now())
+      this.handle(st.runner.tick(Date.now()))
       this.render()
     },
     endSession() {
-      clearInterval(this.state.timer); this.state.timer = null
       this.state.runner = null
       try { vib.stop() } catch (e) {}
       this.showIdle()
@@ -183,15 +253,15 @@ DataWidget(
     },
 
     loop() {
-      const R = this.state.runner; if (!R) return
-      const now = Date.now()
+      const R = this.state.runner, now = Date.now()
+      if (!R) return this.idleTick(now)
+      if (R.done) return
       this.handle(R.tick(now))
       if (now - this.state.lastGps > 1000) {
         this.state.lastGps = now
         readDistanceM(m => { if (m != null) this.state.gpsNow = m })
       }
       this.render()
-      if (R.done) { clearInterval(this.state.timer); this.state.timer = null }
     },
 
     handle(events) {
@@ -246,7 +316,7 @@ DataWidget(
       }
     },
 
-    onResume() { if (this.state.runner) this.render() },
+    onResume() { this.state.lastClockPoll = 0; if (this.state.runner) this.render() },
     onPause() {},
     onDestroy() { clearInterval(this.state.timer); try { vib.stop() } catch (e) {} },
   }),

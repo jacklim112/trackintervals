@@ -69,10 +69,13 @@ Zepp's tool can run in a Claude Code cloud session that has this repo. You only 
 
 ## Use it on the watch
 
-1. On the watch open **Workout → Outdoor Run**, go to its settings → **Data pages / Extensions** and add **Track Pacer**.
-2. Start the run, swipe to the Track Pacer page, stand on the start line and tap **START**. You get a 10 s count-in.
-3. During rest: **Skip** ends the rest with a 5 s countdown. **Pause** pauses; **hold Pause** ends the session.
-4. Stop the workout as usual to save it; it syncs to Strava as normal.
+1. Add it once: **Workout → Outdoor Run**, and before pressing GO scroll to **More → Data Page → + Add Page → Workout Extension**, then tick **Track Pacer**.
+2. Stand on the start line and press **GO**. The pacer starts with the workout: you get the get-ready time (10 s by default), then rep 1. You can swipe to the Track Pacer page any time in the first minute and it will be in step with the workout clock.
+3. Warm-up in the same workout? If the workout has been running for over a minute, the pacer waits: go to the line and tap **START**. (Or set *Start the pacer: When I tap START* in the phone settings.)
+4. During rest: **Skip** ends the rest with a 5 s countdown. **Pause** pauses the pacer; **hold Pause** ends the session.
+5. Stop the workout as usual to save it; it syncs to Strava as normal.
+
+The extension can't start or stop the workout itself (Zepp OS doesn't allow it), which is why the pacer follows the workout instead. Turn off the workout's **auto-pause** for track sessions, or standing still in a rest will pause the recording.
 
 ## Choosing the workout
 

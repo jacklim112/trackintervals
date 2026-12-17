@@ -1,5 +1,5 @@
 /* Stand-ins for the Zepp OS APIs the watch extension uses, recording what it does. */
-export const sim = { now: 0, buzzes: [], widgets: [], storage: new Map(), distanceKm: 0, phone: null, requests: [] }
+export const sim = { now: 0, workoutStartedAt: null, workoutPausedAt: null, buzzes: [], widgets: [], storage: new Map(), distanceKm: 0, phone: null, requests: [] }
 
 /* @zos/ui */
 export const widget = { FILL_RECT: 'FILL_RECT', ARC: 'ARC', TEXT: 'TEXT', BUTTON: 'BUTTON' }
@@ -28,7 +28,14 @@ export class Vibrator {
 }
 
 /* @zos/app-access */
-export function getSportData(opts, cb) { cb({ code: 0, data: JSON.stringify([{ distance: sim.distanceKm.toFixed(2), name: 'Distance' }]) }); return true }
+const clock = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(x).padStart(2, '0')}` }
+export function getSportData(opts, cb) {
+  if (opts.type === 'duration') {
+    const ms = sim.workoutStartedAt == null ? 0 : (sim.workoutPausedAt ?? sim.now) - sim.workoutStartedAt
+    cb({ code: 0, data: JSON.stringify([{ duration: clock(Math.floor(ms / 1000)), name: 'Duration' }]) })
+  } else cb({ code: 0, data: JSON.stringify([{ distance: sim.distanceKm.toFixed(2), name: 'Distance' }]) })
+  return true
+}
 
 /* @zos/storage */
 export class LocalStorage {
