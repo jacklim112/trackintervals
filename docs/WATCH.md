@@ -50,6 +50,16 @@ The package is built and checked: `zeus build` succeeds and includes the 480×48
 
 To update later: `git pull` in the `trackintervals` folder, then `zeus preview` again from `watch/track-pacer-ext`.
 
+## Install from your phone only (no computer)
+
+Zepp's tool can run in a Claude Code cloud session that has this repo. You only need your phone:
+
+1. Ask Claude to run `zeus login --no-browser` and send you the **Login URL**.
+2. Open it on your phone and sign in. The browser ends on a `http://localhost:…/login/callback?…` page that won't load; that's expected. Copy that whole address and give it to Claude. It contains a sign-in key, so share it only with your own session.
+3. The session's environment needs the Zepp upload server for your region allowed (for Singapore accounts: `api-mifit-us3.zepp.com`), plus `upload-cdn.zepp.com` and `api-analytics.zepp.com`.
+4. Claude runs `zeus preview --target "Amazfit Balance"` and turns the printed QR into an image. The QR is valid for 7 days.
+5. Save the image. In the Zepp app: *Profile → Amazfit Balance → Developer Mode → Scan*, tap the photo button and pick it.
+
 ## Removing it all afterwards
 
 - **From the watch:** Zepp app → *Profile → Amazfit Balance → App management*, remove Track Pacer.
