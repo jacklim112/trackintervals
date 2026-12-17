@@ -23,6 +23,7 @@ import { Vibrator, Geolocation, HeartRate, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR
 import { onKey, offKey, onGesture, offGesture, onDigitalCrown, offDigitalCrown, KEY_UP, KEY_DOWN, KEY_SELECT, KEY_HOME, KEY_SHORTCUT, KEY_BACK, KEY_EVENT_CLICK, KEY_EVENT_LONG_PRESS, GESTURE_UP, GESTURE_DOWN, GESTURE_LEFT, GESTURE_RIGHT } from '@zos/interaction'
 import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, pausePalmScreenOff, resetPalmScreenOff, setWakeUpRelaunch } from '@zos/display'
 import { LocalStorage } from '@zos/storage'
+import { getSystemMode } from '@zos/settings'
 import { writeFileSync, readFileSync, rmSync } from '@zos/fs'
 import { px } from '@zos/utils'
 import { BasePage } from '@zeppos/zml/base-page'
@@ -46,9 +47,12 @@ const clampLane = n => Math.max(1, Math.min(8, Math.round(n) || 1))
 /* ---------- vibration ---------- */
 const vib = new Vibrator()
 const vtype = safe(() => vib.getType())
-let lastFinishBuzz = -1e9
+let lastFinishBuzz = -1e9, lastCueBuzz = -1e9
 function buzz(kind) {
-  if (kind === 'finish') { const now = Date.now(); if (now - lastFinishBuzz < 2500) return; lastFinishBuzz = now } // last rep + session end: one buzz
+  const now = Date.now()
+  if (kind === 'finish') { if (now - lastFinishBuzz < 2500) return; lastFinishBuzz = now } // last rep + session end: one buzz
+  // crown clicks are light and must never cut short a pacing cue
+  if (kind === 'notch' || kind === 'page') { if (now - lastCueBuzz < 600) return } else lastCueBuzz = now
   try {
     if (vtype) {
       const S = { type: vtype.STRONG_SHORT }, P = ms => ({ type: vtype.PAUSE, duration: ms }), L = ms => ({ type: vtype.CONTINUOUS, duration: ms })
@@ -56,6 +60,8 @@ function buzz(kind) {
         count: [S], mark: [L(450)], finish: [L(300), P(150), L(700)], go: [L(800)],
         ten: [{ type: vtype.GENTLE_SHORT }, P(150), { type: vtype.GENTLE_SHORT }],
         ready: [S, P(200), S, P(200), S], tick: [{ type: vtype.GENTLE_SHORT }],
+        notch: [{ type: vtype.STANDARD_CROWN != null ? vtype.STANDARD_CROWN : vtype.GENTLE_SHORT }],
+        page: [{ type: vtype.STRONG_CROWN != null ? vtype.STRONG_CROWN : vtype.GENTLE_SHORT }],
       }[kind]
       if (pat) { vib.start(pat); return }
     }
@@ -110,6 +116,14 @@ function livePace() {
 }
 
 /* ---------- screen on during a session ---------- */
+/* Apps can't turn on Do Not Disturb, only read it: remind the runner on the start screen. */
+let dndAt = -1e9, dndOn = true
+function dndOff() {
+  const now = Date.now()
+  if (now - dndAt > 5000) { dndAt = now; const m = safe(() => getSystemMode()); dndOn = !m || m.DND == null || !!m.DND }
+  return !dndOn
+}
+
 function screenOn(on) {
   if (on) {
     safe(() => setPageBrightTime({ brightTime: 2147483000 }))
@@ -238,6 +252,7 @@ Page(
       W.btnL = B('main', 88, 366, 148, 70, 'Pause', () => this.leftButton(), { long: () => this.finish() })
       W.btnR = B('main', 244, 366, 148, 70, 'Lap', () => this.lap())
       W.start = B('main', 110, 366, 260, 70, 'START', () => this.play(), { color: C.bg, normal: C.pacer, press: 0x2bb39a })
+      W.tip = T('main', 440, 28, 18, C.dim, 132, 216)
 
       // stats (heart rate and pace)
       W.sTitle = T('stats', 52, 40, 28, C.dim)
@@ -290,6 +305,7 @@ Page(
         if (this.opt('record')) sensorsStart()
         if (safe(() => storage.getItem('pendingSend', '')) === '1') this.sendRun()
       }
+      screenOn(true) // the screen stays on for as long as the app is open
       clearInterval(st.timer)
       st.timer = setInterval(() => this.loop(), 100)
       this.show('main')
@@ -309,7 +325,7 @@ Page(
       st.lastKey = `${KEY_NAMES[key] || key} ${EV_NAMES[ev] || ev}`
       if (!side) { st.note = { text: `Key ${key}: not used`, until: now + 2000 }; this.render(); return false }
       if (side === 'prev' || side === 'next') {
-        if (ev === KEY_EVENT_CLICK) this.stepView(side === 'next' ? 1 : -1)
+        if (ev === KEY_EVENT_CLICK && !this.stepView(side === 'next' ? 1 : -1)) buzz('notch')
         return true
       }
       // a press reported while the crown is turning is part of the turn, not a tap
@@ -329,23 +345,29 @@ Page(
     onCrown(degree) {
       const st = this.state, now = Date.now()
       if (typeof degree !== 'number' || !degree) return
-      if (now - (st.crownAt || 0) > 600) st.crownAcc = 0 // a new turn
+      if (now - (st.crownAt || 0) > 600) { st.crownAcc = 0; st.notchAcc = 0 } // a new turn
       st.crownAcc = (st.crownAcc || 0) + degree
       st.crownAt = now
-      if (Math.abs(st.crownAcc) < 30) return
+      // a light click every ~10° of turn, so the crown feels like a dial
+      st.notchAcc = (st.notchAcc || 0) + degree
+      const notch = Math.abs(st.notchAcc) >= 10
+      if (notch) st.notchAcc = 0
+      if (Math.abs(st.crownAcc) < 30) { if (notch) buzz('notch'); return }
       const dir = st.crownAcc > 0 ? 1 : -1
       st.crownAcc = 0
-      this.stepView(dir)
+      if (!this.stepView(dir) && notch) buzz('notch')
     },
     /* One page up or down (crown or keys). At most one page every 0.3 s, so a quick spin,
        or a watch that reports a turn both as a crown event and as a key, moves one page. */
     stepView(dir) {
       const st = this.state, now = Date.now()
-      if (now - (st.stepAt || -1e9) < 300) return
+      if (now - (st.stepAt || -1e9) < 300) return false
       st.stepAt = now
       const cur = st.view === 'picker' ? 'settings' : st.view
       const i = VIEWS.indexOf(cur), n = VIEWS.length
       this.show(VIEWS[(i + dir + n) % n])
+      buzz('page')
+      return true
     },
     onGesture(ev) {
       const st = this.state
@@ -386,7 +408,16 @@ Page(
       if (st.phase === 'cooldown') return this.finish()
       if (st.phase === 'intervals' && R && !R.done) {
         const s = R.current()
-        if (s.type === 'rep') { buzz('tick'); st.note = { text: 'Lap: only between reps', until: now + 1500 }; this.render(); return }
+        if (s.type === 'rep') {
+          const t = R.view().vt
+          const evs = R.endRep(now)
+          buzz('mark')
+          st.note = { text: `Rep ended at ${fmt(t)}`, until: now + 2500 }
+          this.handle(evs)
+          this.loop() // moves on to the rest, or the cool-down / end after the last rep
+          this.saveSession(true)
+          return
+        }
         if (R.paused) R.resume(now)
         R.goNow(now, GO_COUNT)
         this.handle(R.tick(now))
@@ -486,7 +517,6 @@ Page(
       st.runner = null
       clearTimeout(st.precise)
       this.setPhase('done')
-      screenOn(false)
       sensorsStop()
       safe(() => storage.removeItem('session'))
       safe(() => rmSync({ path: 'session-pts.txt' }))
@@ -734,6 +764,7 @@ Page(
       const gps = this.opt('record') ? (gpsReady() ? 'GPS ✓' : 'Finding GPS…') : 'Not recording'
       const L = `Lane ${this.lane()}`
 
+      this.setText(st.w.tip, st.phase === 'idle' && dndOff() ? 'Tip: turn on Do Not Disturb' : '')
       if (st.phase === 'idle') {
         const shortShape = d.shape.length <= 14
         this.texts('TRACK PACER', st.error || note || (!this.opt('record') || gpsReady() ? 'Top button to start' : 'Finding GPS · top to start'), st.error ? C.red : C.pacer,
@@ -804,7 +835,8 @@ Page(
       safe(() => offKey())
       safe(() => offGesture())
       safe(() => offDigitalCrown())
-      if (!this.active()) { sensorsStop(); screenOn(false) }
+      if (!this.active()) sensorsStop()
+      screenOn(false)
       safe(() => vib.stop())
     },
   }),

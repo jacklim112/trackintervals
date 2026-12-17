@@ -259,6 +259,20 @@ export function createRunner(blocks, settings = {}) {
     s.events = s.events.concat(countdownEvents(s.dur, { ...st, countLen: len }, R.vt).filter(e => e.kind !== 'ten'))
   }
 
+  /* End the current rep now (e.g. the runner reached the line early, or wants to cut it
+     short) and move on to what follows it. Returns the events of the move, like tick. */
+  R.endRep = now => {
+    if (!R.running || R.done) return []
+    if (R.paused) R.resume(now)
+    R.tick(now)
+    const s = segs[R.i]
+    if (!s || s.type !== 'rep') return []
+    for (const ev of s.events) ev.done = true
+    s.dur = R.vt
+    R.forced.add(s)
+    return R.tick(now)
+  }
+
   R.addRest = (sec, now) => {
     R.tick(now)
     const s = segs[R.i]

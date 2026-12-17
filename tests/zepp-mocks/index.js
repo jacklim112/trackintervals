@@ -3,7 +3,7 @@ export const sim = { now: 0, workoutStartedAt: null, workoutPausedAt: null, paus
   pauseWorkout() { if (sim.workoutPausedAt == null) sim.workoutPausedAt = sim.now },
   resumeWorkout() { if (sim.workoutPausedAt != null) { sim.pausedMs += sim.now - sim.workoutPausedAt; sim.workoutPausedAt = null } },
   buzzes: [], widgets: [], storage: new Map(), distanceKm: 0, phone: null, requests: [], onRequest: null,
-  gps: null, geoCbs: [], hr: 0, keyCb: null, files: new Map(), screen: {}, settings: new Map(), sideCalls: [] }
+  gps: null, geoCbs: [], hr: 0, keyCb: null, files: new Map(), screen: {}, settings: new Map(), sideCalls: [], dnd: false }
 
 /* @zos/ui */
 export const widget = { FILL_RECT: 'FILL_RECT', ARC: 'ARC', TEXT: 'TEXT', BUTTON: 'BUTTON', CIRCLE: 'CIRCLE' }
@@ -25,7 +25,7 @@ export function createWidget(type, opts) {
 /* @zos/sensor */
 export const VIBRATOR_SCENE_SHORT_STRONG = 3, VIBRATOR_SCENE_DURATION = 4, VIBRATOR_SCENE_STRONG_REMINDER = 6
 export class Vibrator {
-  getType() { return { GENTLE_SHORT: 1, STRONG_SHORT: 2, CONTINUOUS: 9, PAUSE: 10 } }
+  getType() { return { GENTLE_SHORT: 1, STRONG_SHORT: 2, CONTINUOUS: 9, PAUSE: 10, STANDARD_CROWN: 21, STRONG_CROWN: 22 } }
   start(pattern) { sim.buzzes.push({ at: sim.now, pattern }) }
   stop() {}
   setMode() {}
@@ -109,3 +109,6 @@ export const settingsLib = {
   setItem: (k, v) => { sim.settings.set(k, String(v)) },
 }
 export function BaseSideService(def) { def.call = msg => sim.sideCalls.push(msg); return def }
+
+/* @zos/settings */
+export function getSystemMode() { return { DND: sim.dnd } }

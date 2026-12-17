@@ -20,7 +20,7 @@ The workout extension ([WATCH.md](WATCH.md)) stays as the fallback. Use it when 
 | Button | Idle | Warm-up / cool-down | Rep | Rest |
 |---|---|---|---|---|
 | **Top** (Play / Pause) | Start the session | Pause / resume the clock | Pause / resume the pacer | Pause / resume |
-| **Bottom** (Lap) | Watch's normal job | Warm-up: 3-2-1-GO into rep 1. Cool-down: finish | (gentle tick, nothing else) | Skip: 3-2-1-GO into the next rep |
+| **Bottom** (Lap) | Watch's normal job | Warm-up: 3-2-1-GO into rep 1. Cool-down: finish | End the rep now (you're at the line early, or cutting it short): the rest starts from here. On the last rep: the cool-down prompt | Skip: 3-2-1-GO into the next rep |
 | **Hold top** | | End the session | End the session | End the session |
 
 After the last rep the app shows **INTERVALS DONE**. Press the bottom button (Lap) for the cool-down, or hold the top button to finish straight away. On the done screen the top button sends the run again (if the phone wasn't reached) or starts a new session.
@@ -36,7 +36,7 @@ The same actions are on the screen as buttons. If a button does something differ
    - **Workout menu** (before you start): 400, 200, 300, 600, 800, 1000, 1200 and 1600 m repeats, Ladder (400-800-1200-1200-800-400), Pyramid and Cut-down 800s. Use ‹ › to browse, −5/−1/+1/+5 to change the pace per 400 m in 5 s or 1 s steps (the per-km pace is shown under it), − / + for the number of reps, then **USE**.
    - **Warm-up**, **Cool-down** and **Record GPS + HR** switches.
 
-Turning the crown steps one page at a time. On the Balance the crown is the top button: pressing it is play/pause; turning it only changes the page. The settings page shows the last key the watch reported ("Last key: …"), useful if a button does something unexpected. The dots on the right show which page you're on. A sideways swipe goes back to the pacer. During a session a swipe never closes the app; the buttons work from every page.
+Turning the crown steps one page at a time, with a light click about every 10° and a firmer one when the page changes (never over a pacing cue). On the Balance the crown is the top button: pressing it is play/pause; turning it only changes the page. The settings page shows the last key the watch reported ("Last key: …"), useful if a button does something unexpected. The dots on the right show which page you're on. A sideways swipe goes back to the pacer. During a session a swipe never closes the app; the buttons work from every page.
 
 A workout or lane chosen on the watch stays until you change it again on the watch, or change that setting in the Zepp app.
 
@@ -51,7 +51,9 @@ A workout or lane chosen on the watch stays until you change it again on the wat
 
 - **Once a second:** time and heart rate. In reps, warm-up and cool-down it also records your position, when the GPS fix is less than 5 s old.
 - **Rests, get-ready and pauses store no position.** Standing still in a rest adds no distance (GPS drift would otherwise add some).
-- **The screen stays on** during a session. Zepp OS closes apps about 10 s after the screen goes off. Progress is saved every few seconds; if the app is closed anyway, it carries on when reopened (within 4 hours).
+- **The screen stays on** for as long as the app is open, and goes back to normal when you close it.
+- **Notifications:** Zepp OS doesn't let an app turn on Do Not Disturb, only read it. While it's off, the start screen shows "Tip: turn on Do Not Disturb". Swipe down from the watch face to the control centre and tap the moon before you start.
+- During a session Zepp OS closes apps about 10 s after the screen goes off. Progress is saved every few seconds; if the app is closed anyway, it carries on when reopened (within 4 hours).
 - **Turn recording off** in settings (Record GPS + heart rate: Off) to use the app only for the cues, for example next to a phone that records.
 
 ## Getting the run onto Strava

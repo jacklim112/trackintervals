@@ -112,6 +112,8 @@ test('idle: top button starts; bottom button keeps its normal job', async () => 
   const w = await boot()
   assert.equal(w.text('top'), 'TRACK PACER')
   assert.equal(w.text('big'), '2 × 400')
+  assert.ok(w.sim.screen.bright > 1e9, 'screen kept on from the moment the app opens')
+  assert.equal(w.text('tip'), 'Tip: turn on Do Not Disturb')
   assert.equal(w.press('SHORTCUT'), false, 'bottom button not taken while idle')
   assert.equal(w.press('SELECT'), true)
   assert.equal(w.page.state.phase, 'warmup')
@@ -173,7 +175,9 @@ test('full session: warm-up, 3-2-1-GO, reps, skipped rest, cool-down, run sent t
   assert.equal(w.page.state.phase, 'done')
   await flush()
   assert.match(w.text('phase'), /On your phone/)
-  assert.equal(w.sim.screen.bright, null, 'screen timeout back to normal')
+  assert.ok(w.sim.screen.bright > 1e9, 'screen stays on while the app is open')
+  w.page.onDestroy()
+  assert.equal(w.sim.screen.bright, null, 'screen timeout back to normal once the app closes')
 
   // the phone has the run; it unpacks, laps and positions are right
   const runs = JSON.parse(w.sideSim.settings.get('runs'))
@@ -461,4 +465,53 @@ test('crown turns sent as UP/DOWN keys change the page and never pause or skip',
   // the settings page shows the last key, to check the mapping on a real watch
   w.swipe('down')
   assert.equal(w.text('cHint'), 'Last key: SELECT click')
+})
+
+test('crown clicks: a light buzz per notch, a stronger one per page, none over a cue', async () => {
+  const w = await boot()
+  const NOTCH = JSON.stringify([{ type: 21 }]), PAGE = JSON.stringify([{ type: 22 }])
+  w.run(50)
+  let t = w.clock.now
+  w.sim.crownCb('HOME', 12); w.run(50)
+  assert.equal(w.buzzKinds(t).map(b => b[1]).join(), NOTCH)
+  w.sim.crownCb('HOME', 12); w.sim.crownCb('HOME', 12); w.run(50)
+  assert.equal(w.page.state.view, 'stats')
+  assert.ok(w.buzzKinds(t).some(b => b[1] === PAGE), 'page change felt')
+  w.run(700)
+  t = w.clock.now
+  w.press('DOWN')
+  assert.equal(w.buzzKinds(t).map(b => b[1]).join(), PAGE)
+})
+
+test('Do Not Disturb tip only shows while it is off', async () => {
+  const w = await boot()
+  w.sim.dnd = true
+  w.run(6000)
+  assert.equal(w.text('tip'), '')
+})
+
+test('lap during a rep ends it now and starts the rest; on the last rep, the cool-down prompt', async () => {
+  const w = await boot({ settings: { warmup: false } })
+  w.press('SELECT')
+  w.run(10_000 + 90_000) // 1:30 into a 2:00 rep
+  assert.match(w.text('top'), /REP 1\/2/)
+  const t = w.clock.now
+  w.press('SHORTCUT')
+  assert.equal(w.page.state.runner.current().type, 'rest')
+  assert.equal(w.text('phase'), 'Rep ended at 1:30')
+  w.run(3000)
+  assert.match(w.text('phase'), /REST/)
+  const lap = w.page.state.laps.find(l => l.type === 'rep')
+  assert.ok(Math.abs(lap.t1 - lap.t0 - 90) < 0.5, `rep lap ${lap.t1 - lap.t0}s`)
+  // the rest is its full minute from the lap press
+  w.run(55_000)
+  assert.equal(w.page.state.runner.current().type, 'rest', 'rest is its full minute')
+  w.run(2_500)
+  assert.equal(w.page.state.runner.current().type, 'rep')
+  assert.match(w.text('top'), /REP 2\/2/)
+  assert.ok(w.clock.now - t >= 60_000)
+  // paused rep: lap still ends it
+  w.press('SELECT'); assert.equal(w.page.state.runner.paused, true)
+  w.press('SHORTCUT')
+  assert.equal(w.page.state.phase, 'cdPrompt')
 })
