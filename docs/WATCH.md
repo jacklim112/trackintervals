@@ -69,13 +69,36 @@ Zepp's tool can run in a Claude Code cloud session that has this repo. You only 
 
 ## Use it on the watch
 
-1. Add it once: **Workout → Outdoor Run**, and before pressing GO scroll to **More → Data Page → + Add Page → Workout Extension**, then tick **Track Pacer**.
-2. Stand on the start line and press **GO**. The pacer starts with the workout: you get the get-ready time (10 s by default), then rep 1. You can swipe to the Track Pacer page any time in the first minute and it will be in step with the workout clock.
-3. Warm-up in the same workout? If the workout has been running for over a minute, the pacer waits: go to the line and tap **START**. (Or set *Start the pacer: When I tap START* in the phone settings.)
-4. During rest: **Skip** ends the rest with a 5 s countdown. **Pause** pauses the pacer; **hold Pause** ends the session.
-5. Stop the workout as usual to save it; it syncs to Strava as normal.
+**Add it once** to Outdoor Run and/or Track Run: open the workout, and before pressing GO scroll to **More → Data Page → + Add Page → Workout Extension**, then tick **Track Pacer**.
 
-The extension can't start or stop the workout itself (Zepp OS doesn't allow it), which is why the pacer follows the workout instead. Turn off the workout's **auto-pause** for track sessions, or standing still in a rest will pause the recording.
+**Turn off auto-pause** for these workouts. Track Pacer reads pauses as your instructions.
+
+### The watch buttons
+
+An extension can't see the watch buttons, laps or training-template steps. It can only see whether the workout clock is running. So Track Pacer follows the workout's **pause / resume**:
+
+| When | Pause the workout | Resume the workout |
+|---|---|---|
+| Warm-up | Walk to the line | **3-2-1-GO**, rep 1 starts |
+| Rep | Pacer pauses too | Pacer carries on |
+| Rest | Recording stops (stationary rest); the rest keeps counting down | **3-2-1-GO**, next rep (early resume = skip the rest) |
+| Rest runs out while paused | You get the 5-4-3-2-1 warning, then a "ready" buzz, and it waits | **3-2-1-GO**, next rep |
+| After the last rep | | Cool-down starts |
+
+If you leave the workout running through a rest, the rest counts down into the next rep as usual (5-4-3-2-1, GO).
+
+The pause is noticed about a second late and the resume up to a second late. Track Pacer allows for both, so a paused rep picks up exactly where it stopped. After a resume, the 3-2-1 gives you time to go.
+
+### A session
+
+1. Press **GO**. Track Pacer shows **WARM-UP** with a timer.
+2. At the line: pause, then resume (or tap **START** for a 10 s get-ready). Rep 1 starts on GO.
+3. Reps and rests as in the table above.
+4. After the last rep: pause, then resume (or tap **COOL-DOWN**). Stop the workout as usual to save it; it syncs to Strava.
+
+On-screen buttons still work: **Skip** (in a rest), **Pause**, and **hold Pause** to end.
+
+Warm-up and cool-down can be turned off in the phone settings. With warm-up off, the pacer starts with GO (the get-ready time, then rep 1). If the workout has been running for over a minute, it waits for **START**.
 
 ## Choosing the workout
 

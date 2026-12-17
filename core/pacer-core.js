@@ -218,24 +218,34 @@ export function createRunner(blocks, settings = {}) {
   const segs = buildTimeline(blocks, st)
   const R = { segs, st, i: 0, vt: 0, running: false, paused: false, done: false, last: 0, forced: new Set() }
 
-  const isWaiting = s => s.type === 'rest' && st.restMode === 'manual' && !R.forced.has(s)
+  /* R.hold: optional () => boolean. While it returns true, a rest that runs out waits
+     (like tap-to-start) instead of starting the rep, e.g. while the watch workout is paused. */
+  R.hold = null
+  const holding = () => !!(R.hold && R.hold())
+  const isWaiting = s => s.type === 'rest' && !R.forced.has(s) && (st.restMode === 'manual' || holding())
 
   R.start = now => { R.running = true; R.paused = false; R.last = now; R.i = 0; R.vt = 0; R.done = false; return R.tick(now) }
-  R.pause = now => { R.tick(now); R.paused = true }
+  /* `at` (optional, <= now) dates the pause back, e.g. when it is noticed late. */
+  R.pause = (now, at) => {
+    R.tick(now)
+    if (at != null && at < now && !R.paused) R.vt = Math.max(0, R.vt - (now - at) / 1000)
+    R.paused = true
+  }
   R.resume = now => { R.last = now; R.paused = false }
   R.current = () => segs[R.i]
 
-  /* Skip the rest / lead-in: start a countLen countdown now (no-op if one is running). */
-  R.goNow = now => {
+  /* Skip the rest / lead-in: start a countdown now, `len` seconds (default countLen);
+     no-op if the segment ends sooner anyway. */
+  R.goNow = (now, len = st.countLen) => {
     R.tick(now)
     const s = segs[R.i]
     if (!s || s.type === 'rep') return
     const waiting = isWaiting(s)
-    if (!waiting && s.dur - R.vt <= st.countLen + 0.01) return
+    if (!waiting && s.dur - R.vt <= len + 0.01) return
     R.forced.add(s)
-    s.dur = R.vt + st.countLen
+    s.dur = R.vt + len
     for (const ev of s.events) ev.done = true
-    s.events = s.events.concat(countdownEvents(s.dur, st, R.vt).filter(e => e.kind !== 'ten'))
+    s.events = s.events.concat(countdownEvents(s.dur, { ...st, countLen: len }, R.vt).filter(e => e.kind !== 'ten'))
   }
 
   R.addRest = (sec, now) => {
@@ -261,7 +271,9 @@ export function createRunner(blocks, settings = {}) {
       for (const ev of s.events) {
         if (!ev.done && ev.t <= R.vt + EPS) {
           ev.done = true
-          out.push({ ...ev, seg: s, segIndex: R.i, stale: R.vt - ev.t > 1.5 })
+          // held rest: the rep won't start yet, so "go" becomes "ready"
+          const kind = ev.kind === 'go' && s.type === 'rest' && isWaiting(s) ? 'ready' : ev.kind
+          out.push({ ...ev, kind, seg: s, segIndex: R.i, stale: R.vt - ev.t > 1.5 })
         }
       }
       if (!isWaiting(s) && R.vt >= s.dur - EPS) {

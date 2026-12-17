@@ -112,3 +112,52 @@ test('totals and start offsets', () => {
   assert.equal(startOffset(300), 100)
   assert.equal(startOffset(1200), 0)
 })
+
+test('runner: goNow with a 3 s countdown', () => {
+  const R = createRunner([blk(2, 400)], st)
+  R.start(0)
+  R.tick(1_000)
+  R.goNow(1_000, 3) // during the 10 s get-ready
+  const ev = []
+  for (let t = 1_000; t <= 4_100; t += 100) ev.push(...R.tick(t))
+  assert.deepEqual(ev.filter(e => e.kind === 'count').map(e => e.k), [3, 2, 1])
+  assert.equal(ev.filter(e => e.kind === 'go').length, 1)
+  assert.equal(R.current().type, 'rep')
+})
+
+test('runner: a pause noticed late is dated back', () => {
+  const R = createRunner([blk(1, 400)], st)
+  R.start(0)
+  R.tick(30_000) // 20 s into the rep
+  R.pause(31_200, 30_500)
+  assert.ok(Math.abs(R.vt - 20.5) < 1e-9)
+  R.resume(40_000)
+  R.tick(41_000)
+  assert.ok(Math.abs(R.vt - 21.5) < 1e-9)
+})
+
+test('runner: a held rest waits and says ready instead of go, then goNow starts the rep', () => {
+  const R = createRunner([blk(2, 400)], st)
+  let held = true
+  R.hold = () => held
+  R.start(0)
+  const ev = []
+  for (let t = 0; t <= 10_000 + 120_000 + 70_000; t += 100) ev.push(...R.tick(t))
+  assert.equal(R.current().type, 'rest')
+  assert.ok(R.view().waiting)
+  const restEv = ev.filter(e => e.seg.type === 'rest').map(e => e.kind)
+  assert.deepEqual(restEv.slice(-6), ['count', 'count', 'count', 'count', 'count', 'ready'])
+  R.goNow(200_000, 3); held = false
+  const after = []
+  for (let t = 200_000; t <= 203_100; t += 100) after.push(...R.tick(t))
+  assert.deepEqual(after.map(e => e.kind), ['count', 'count', 'count', 'go'])
+  assert.equal(R.current().type, 'rep')
+})
+
+test('runner: a rest that is not held runs into the rep as before', () => {
+  const R = createRunner([blk(2, 400)], st)
+  R.hold = () => false
+  R.start(0)
+  R.tick(10_000 + 120_000 + 60_100)
+  assert.equal(R.current().type, 'rep')
+})
