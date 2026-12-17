@@ -66,9 +66,14 @@ AppSettingsPage({
         Text({ style: { fontSize: '14px', color: K.mint } }, t ? `${t.reps} reps · ${(t.dist / 1000).toFixed(2)} km · about ${fmt(t.total)} with rest` : 'This code has an error'),
         lapSec != null
           ? View({ style: { display: 'flex', flexDirection: 'row', alignItems: 'center', marginTop: '14px' } }, [
-            chip('−1 s', false, () => setPace(-1), { background: '#183044', color: '#E7EEF3', margin: '0' }),
-            View({ style: { flex: '1', textAlign: 'center' } }, [Text({ bold: true, style: { fontSize: '18px', color: '#E7EEF3' } }, `${fmt(lapSec)} per 400 m`)]),
-            chip('+1 s', false, () => setPace(1), { background: '#183044', color: '#E7EEF3', margin: '0' }),
+            chip('−5', false, () => setPace(-5), { background: '#183044', color: '#E7EEF3', margin: '0 4px 0 0', minWidth: '44px', padding: '0 8px' }),
+            chip('−1', false, () => setPace(-1), { background: '#183044', color: '#E7EEF3', margin: '0', minWidth: '44px', padding: '0 8px' }),
+            View({ style: { flex: '1', textAlign: 'center' } }, [
+              View({}, [Text({ bold: true, style: { fontSize: '18px', color: '#E7EEF3' } }, `${fmt(lapSec)} /400 m`)]),
+              View({}, [Text({ style: { fontSize: '13px', color: '#93A7B6' } }, `${fmt(lapSec / 0.4)} /km`)]),
+            ]),
+            chip('+1', false, () => setPace(1), { background: '#183044', color: '#E7EEF3', margin: '0 4px 0 0', minWidth: '44px', padding: '0 8px' }),
+            chip('+5', false, () => setPace(5), { background: '#183044', color: '#E7EEF3', margin: '0', minWidth: '44px', padding: '0 8px' }),
           ])
           : Text({ style: { fontSize: '13px', color: '#93A7B6' } }, 'Mixed paces'),
       ]),
@@ -79,7 +84,7 @@ AppSettingsPage({
           const pcode = encodeWorkout(presetBlocks(p, lapSec || 120))
           return chip(p.build ? p.name : presetTitle(p), pcode === code, () => this.put('workoutCode', pcode))
         })),
-        note(`Uses the pace above (${fmt(lapSec || 120)} per 400 m). Rests: 1:00 after reps under 800 m, 2:00 from 800 m. The same menu is on the watch: swipe to Settings and tap the workout.`),
+        note(`Uses the pace above (${fmt(lapSec || 120)} per 400 m = ${fmt((lapSec || 120) / 0.4)} per km); ±1 and ±5 change it in 1 s or 5 s steps. Rests: 1:00 after reps under 800 m, 2:00 from 800 m. The same menu is on the watch: swipe to Settings and tap the workout.`),
         label('Workout code'),
         TextInput({
           label: 'Tap to type or paste a code',

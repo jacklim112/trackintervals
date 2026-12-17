@@ -54,6 +54,8 @@ export function offKey() { sim.keyCb = null }
 export const GESTURE_UP = 'up', GESTURE_DOWN = 'down', GESTURE_LEFT = 'left', GESTURE_RIGHT = 'right'
 export function onGesture({ callback }) { sim.gestureCb = callback }
 export function offGesture() { sim.gestureCb = null }
+export function onDigitalCrown({ callback }) { sim.crownCb = callback }
+export function offDigitalCrown() { sim.crownCb = null }
 
 /* @zos/display */
 export function setPageBrightTime({ brightTime }) { sim.screen.bright = brightTime }

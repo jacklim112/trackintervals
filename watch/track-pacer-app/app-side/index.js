@@ -47,7 +47,13 @@ AppSideService(
       } else res('unknown method')
     },
     onSettingsChange({ key }) {
-      if (key === 'workoutCode' || key === 'settings') this.call({ method: 'WORKOUT', params: current() })
+      // Send the change to the watch if Track Pacer Run is open there. When it isn't, the call
+      // fails; that must not crash this service (the watch asks again when the app opens).
+      if (key !== 'workoutCode' && key !== 'settings') return
+      try {
+        const p = this.call({ method: 'WORKOUT', params: current() })
+        if (p && typeof p.catch === 'function') p.catch(() => {})
+      } catch (e) {}
     },
     onRun() {},
     onDestroy() {},

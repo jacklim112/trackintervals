@@ -20,7 +20,7 @@
  */
 import { createWidget, widget, prop, align, text_style } from '@zos/ui'
 import { Vibrator, Geolocation, HeartRate, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, VIBRATOR_SCENE_STRONG_REMINDER } from '@zos/sensor'
-import { onKey, offKey, onGesture, offGesture, KEY_UP, KEY_DOWN, KEY_SELECT, KEY_HOME, KEY_SHORTCUT, KEY_BACK, KEY_EVENT_CLICK, KEY_EVENT_LONG_PRESS, GESTURE_UP, GESTURE_DOWN, GESTURE_LEFT, GESTURE_RIGHT } from '@zos/interaction'
+import { onKey, offKey, onGesture, offGesture, onDigitalCrown, offDigitalCrown, KEY_UP, KEY_DOWN, KEY_SELECT, KEY_HOME, KEY_SHORTCUT, KEY_BACK, KEY_EVENT_CLICK, KEY_EVENT_LONG_PRESS, GESTURE_UP, GESTURE_DOWN, GESTURE_LEFT, GESTURE_RIGHT } from '@zos/interaction'
 import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, pausePalmScreenOff, resetPalmScreenOff, setWakeUpRelaunch } from '@zos/display'
 import { LocalStorage } from '@zos/storage'
 import { writeFileSync, readFileSync, rmSync } from '@zos/fs'
@@ -133,7 +133,7 @@ function describe(blocks) {
   const t = totals(blocks)
   const allSame = blocks.every(b => b.pace === blocks[0].pace)
   const shape = blocks.length === 1 ? `${blocks[0].reps} × ${blocks[0].dist} m` : blocks.map(b => (b.reps > 1 ? `${b.reps}×` : '') + b.dist).join(' · ')
-  const pace = allSame ? `@ ${fmtPace(blocks[0].pace * 0.4)} per 400 m` : 'mixed paces'
+  const pace = allSame ? `@ ${fmtPace(blocks[0].pace * 0.4)}/400 · ${fmtPace(blocks[0].pace)}/km` : 'mixed paces'
   return { shape, pace, total: `${(t.dist / 1000).toFixed(1)} km · about ${fmt(t.total)}` }
 }
 // top button = Play / Pause, bottom button = Lap
@@ -262,12 +262,16 @@ Page(
       W.pTotal = T('picker', 146, 36, 22, C.dim, 106, 268)
       B('picker', 374, 84, 70, 100, '›', () => this.pickMove(1), { size: 48 })
       W.pDetail = T('picker', 188, 34, 22, C.pacer, 60, 360)
-      W.pPaceM = B('picker', 64, 228, 90, 64, '−', () => this.pickPace(-1), { size: 40 })
-      W.pPace = T('picker', 228, 64, 32, C.ink, 154, 172)
-      W.pPaceP = B('picker', 326, 228, 90, 64, '+', () => this.pickPace(1), { size: 40 })
-      W.pRepsM = B('picker', 64, 300, 90, 64, '−', () => this.pickReps(-1), { size: 40 })
-      W.pReps = T('picker', 300, 64, 32, C.ink, 154, 172)
-      W.pRepsP = B('picker', 326, 300, 90, 64, '+', () => this.pickReps(1), { size: 40 })
+      // pace per 400 m: ±5 s on the outer buttons, ±1 s on the inner ones
+      B('picker', 30, 222, 66, 58, '−5', () => this.pickPace(-5), { size: 26 })
+      B('picker', 100, 222, 62, 58, '−1', () => this.pickPace(-1), { size: 26 })
+      W.pPace = T('picker', 222, 34, 30, C.ink, 162, 156)
+      W.pPaceKm = T('picker', 254, 26, 20, C.dim, 162, 156)
+      B('picker', 318, 222, 62, 58, '+1', () => this.pickPace(1), { size: 26 })
+      B('picker', 384, 222, 66, 58, '+5', () => this.pickPace(5), { size: 26 })
+      W.pRepsM = B('picker', 64, 300, 90, 60, '−', () => this.pickReps(-1), { size: 40 })
+      W.pReps = T('picker', 298, 64, 32, C.ink, 154, 172)
+      W.pRepsP = B('picker', 326, 300, 90, 60, '+', () => this.pickReps(1), { size: 40 })
       B('picker', 96, 380, 150, 66, 'USE', () => this.pickUse(), { color: C.bg, normal: C.pacer, press: 0x2bb39a })
       B('picker', 254, 380, 130, 66, 'Back', () => this.show('settings'))
 
@@ -276,6 +280,7 @@ Page(
 
       onKey({ callback: (key, ev) => this.onKey(key, ev) })
       safe(() => onGesture({ callback: ev => this.onGesture(ev) }))
+      safe(() => onDigitalCrown({ callback: (key, degree) => this.onCrown(degree) }))
       safe(() => setWakeUpRelaunch({ relaunch: true }))
       if (!this.restoreSession()) {
         if (this.opt('record')) sensorsStart()
@@ -289,7 +294,7 @@ Page(
     show(view) {
       const st = this.state
       st.view = view
-      for (const [grp, list] of Object.entries(st.g)) for (const w of list) w.setProperty(prop.VISIBLE, grp === view)
+      for (const [grp, list] of Object.entries(st.g)) for (const w of list) this.setVis(w, grp === view)
       st.w.dots.forEach((d, i) => d.setProperty(prop.MORE, { color: VIEWS[i] === view || (view === 'picker' && VIEWS[i] === 'settings') ? C.pacer : C.ring }))
       this.render()
     },
@@ -307,6 +312,22 @@ Page(
       if (side === 'play') { this.play(); return true }
       if (active) { this.lap(); return true }
       return false // idle / done: the bottom button keeps its normal job
+    },
+    /* Turning the crown steps through the pages like a swipe: one page per ~30° of turn,
+       at most one every 0.35 s so a fast spin doesn't skip past the page you wanted. */
+    onCrown(degree) {
+      const st = this.state, now = Date.now()
+      if (typeof degree !== 'number' || !degree) return
+      if (now - (st.crownAt || 0) > 600) st.crownAcc = 0 // a new turn
+      st.crownAcc = (st.crownAcc || 0) + degree
+      st.crownAt = now
+      if (Math.abs(st.crownAcc) < 30 || now - (st.crownStep || 0) < 350) return
+      st.crownStep = now
+      const dir = st.crownAcc > 0 ? 1 : -1
+      st.crownAcc = 0
+      const cur = st.view === 'picker' ? 'settings' : st.view
+      const i = VIEWS.indexOf(cur), n = VIEWS.length
+      this.show(VIEWS[(i + dir + n) % n])
     },
     onGesture(ev) {
       const st = this.state
@@ -608,14 +629,27 @@ Page(
     },
 
     /* ---------- screen ---------- */
-    setText(wd, text, color) { const o = { text }; if (color != null) o.color = color; wd.setProperty(prop.MORE, o) },
-    setVis(wd, on) { wd.setProperty(prop.VISIBLE, on) },
-    setRing(p, color) { this.state.w.ring.setProperty(prop.MORE, { start_angle: -90, end_angle: -90 + Math.max(0, Math.min(1, p)) * 360, color }) },
+    /* Widget updates only when something changed: redrawing every widget 10 times a second
+       made taps feel slow on the watch. */
+    setText(wd, text, color) {
+      if (wd._text === text && (color == null || wd._color === color)) return
+      const o = { text }; if (color != null) o.color = color
+      wd._text = text; if (color != null) wd._color = color
+      wd.setProperty(prop.MORE, o)
+    },
+    setLabel(wd, text) { if (wd._label !== text) { wd._label = text; wd.setProperty(prop.TEXT, text) } },
+    setVis(wd, on) { on = !!on; if (wd._vis !== on) { wd._vis = on; wd.setProperty(prop.VISIBLE, on) } },
+    setRing(p, color) {
+      const ring = this.state.w.ring, end = Math.round(-90 + Math.max(0, Math.min(1, p)) * 360)
+      if (ring._end === end && ring._color === color) return
+      ring._end = end; ring._color = color
+      ring.setProperty(prop.MORE, { start_angle: -90, end_angle: end, color })
+    },
     buttons(mode, a, b) { // mode 'one' (a = big button text) | 'two' (a = left, b = right; b null hides right)
       const W = this.state.w
       this.setVis(W.start, mode === 'one'); this.setVis(W.btnL, mode === 'two'); this.setVis(W.btnR, mode === 'two' && b != null)
-      if (mode === 'one') W.start.setProperty(prop.TEXT, a)
-      if (mode === 'two') { W.btnL.setProperty(prop.TEXT, a); if (b != null) W.btnR.setProperty(prop.TEXT, b) }
+      if (mode === 'one') this.setLabel(W.start, a)
+      if (mode === 'two') { this.setLabel(W.btnL, a); if (b != null) this.setLabel(W.btnR, b) }
     },
     texts(top, phase, phaseColor, big, bigColor, l1, l2) {
       const W = this.state.w
@@ -654,10 +688,10 @@ Page(
       this.setText(W.cTitle, note || 'SETTINGS', note ? C.rest : C.dim)
       this.setText(W.cLane, `Lane ${this.lane()}`)
       const d = describe(st.blocks)
-      W.cWorkout.setProperty(prop.TEXT, this.active() ? `${d.shape} (in progress)` : `${d.shape} ›`)
-      W.cWarm.setProperty(prop.TEXT, `Warm-up ${this.opt('warmup') ? 'On' : 'Off'}`)
-      W.cCool.setProperty(prop.TEXT, `Cool-down ${this.opt('cooldown') ? 'On' : 'Off'}`)
-      W.cRec.setProperty(prop.TEXT, `Record GPS + HR: ${this.opt('record') ? 'On' : 'Off'}`)
+      this.setLabel(W.cWorkout, this.active() ? `${d.shape} (in progress)` : `${d.shape} ›`)
+      this.setLabel(W.cWarm, `Warm-up ${this.opt('warmup') ? 'On' : 'Off'}`)
+      this.setLabel(W.cCool, `Cool-down ${this.opt('cooldown') ? 'On' : 'Off'}`)
+      this.setLabel(W.cRec, `Record GPS + HR: ${this.opt('record') ? 'On' : 'Off'}`)
       this.setText(W.cHint, 'Swipe for more')
     },
 
@@ -669,6 +703,7 @@ Page(
       this.setText(W.pDetail, p.detail || p.name)
       this.setText(W.pTotal, `${(t.dist / 1000).toFixed(1)} km · ~${fmt(t.total)}`)
       this.setText(W.pPace, `${fmt(k.lapSec)} /400`)
+      this.setText(W.pPaceKm, `${fmt(k.lapSec / 0.4)} /km`)
       const single = !p.build
       for (const w of [W.pRepsM, W.pReps, W.pRepsP]) this.setVis(w, single)
       if (single) this.setText(W.pReps, `${k.reps} reps`)
@@ -750,6 +785,7 @@ Page(
       this.saveSession(true)
       safe(() => offKey())
       safe(() => offGesture())
+      safe(() => offDigitalCrown())
       if (!this.active()) { sensorsStop(); screenOn(false) }
       safe(() => vib.stop())
     },

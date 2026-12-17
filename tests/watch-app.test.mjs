@@ -26,7 +26,7 @@ async function bundle(entry) {
         name: 'zepp-mocks',
         setup(b) {
           b.onResolve({ filter: /^@zos\/|^@zeppos\/zml/ }, () => ({ path: mocks }))
-          b.onResolve({ filter: /shared\/(pacer-core|run-file)$/ }, a => ({ path: join(root, 'core', a.path.split('/').pop() + '.js') }))
+          b.onResolve({ filter: /shared\/(pacer-core|run-file|presets)$/ }, a => ({ path: join(root, 'core', a.path.split('/').pop() + '.js') }))
         },
       }],
     })
@@ -376,21 +376,24 @@ test('workout menu on the watch: pick 800s, change pace and reps, use it', async
   assert.equal(w.text('pName'), '12 × 400')
   for (let i = 0; i < 4; i++) w.tap('›')
   assert.equal(w.text('pName'), '6 × 800')
-  w.tap('+'); w.tap('+') // first + is pace (row order: pace, reps)
+  w.tap('+1'); w.tap('+1')
+  assert.equal(w.text('pPace'), '2:02 /400')
+  assert.equal(w.text('pPaceKm'), '5:05 /km')
+  w.tap('+5'); w.tap('−5')
   assert.equal(w.text('pPace'), '2:02 /400')
   w.page.state.w.pRepsM.click_func()
   assert.equal(w.text('pReps'), '5 reps')
   w.tap('USE')
   assert.equal(w.page.state.view, 'main')
   assert.equal(w.text('big'), '5 × 800')
-  assert.match(w.text('line1'), /2:02 per 400/)
+  assert.match(w.text('line1'), /2:02\/400 · 5:05\/km/)
   // ladder: reps row hidden
   w.swipe('down'); w.page.state.w.cWorkout.click_func()
   for (let i = 0; i < 4; i++) w.tap('›')
   assert.equal(w.text('pName'), 'Ladder')
   assert.equal(w.page.state.w.pReps.visible, false)
   w.tap('USE')
-  assert.match(w.text('line1'), /400 · 800 · 3×1200 · 800 · 400/)
+  assert.match(w.text('line1'), /400 · 800 · 2×1200 · 800 · 400/)
   // the workout can't be swapped mid-session
   w.press('UP'); w.swipe('down'); w.page.state.w.cWorkout.click_func()
   assert.equal(w.page.state.view, 'settings')
@@ -411,4 +414,23 @@ test('phone sync keeps what was chosen on the watch, unless changed again on the
   w.page.onCall({ method: 'WORKOUT', params: { code: '4x1200@2:00r2:00', settings: { lane: 1 } } })
   assert.equal(w.text('big'), '4 × 1200')
   assert.equal(w.page.lane(), 1)
+})
+
+test('turning the crown steps through the pages, one at a time', async () => {
+  const w = await boot()
+  const turn = (deg, n = 6) => { for (let i = 0; i < n; i++) { w.sim.crownCb('HOME', deg / n); w.run(50) } }
+  turn(40)
+  assert.equal(w.page.state.view, 'stats')
+  turn(10) // a small nudge does nothing
+  assert.equal(w.page.state.view, 'stats')
+  w.run(700)
+  turn(45)
+  assert.equal(w.page.state.view, 'settings')
+  w.run(700)
+  turn(-40)
+  assert.equal(w.page.state.view, 'stats')
+  w.run(700)
+  // a fast spin moves one page per 0.35 s, not all at once
+  for (let i = 0; i < 4; i++) { w.sim.crownCb('HOME', 60); w.run(50) }
+  assert.equal(w.page.state.view, 'settings')
 })
