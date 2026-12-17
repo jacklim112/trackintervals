@@ -110,7 +110,7 @@ textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid
         <a class="btn ghost" href="https://www.strava.com/upload/select" target="_blank" rel="noopener">Open Strava upload ›</a>
       </div>
       <ol class="note">
-        <li>Download the .tcx (it uses the lane and snapping chosen above).</li>
+        <li>Download the .tcx (it uses the lanes and snapping chosen above).</li>
         <li>On strava.com/upload choose <b>File</b> and pick the download. On a phone, use the Strava website in the browser (the app has no file upload).</li>
         <li>Laps appear as Strava laps; rests are marked as resting.</li>
       </ol>
@@ -120,7 +120,7 @@ textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid
 
 <script>/*__RUNFILE__*/</script>
 <script>
-const { unpackRun, lapStats, runToTCX, fitTrack, snapToTrack, laneRadius, laneLap, lapName, cumulative, TRACK } = RunFile
+const { unpackRun, lapStats, runToTCX, fitTrack, snapToTrack, laneRadius, laneLap, laneAt, lapName, cumulative, TRACK } = RunFile
 const $ = id => document.getElementById(id)
 const fmt = (s, dec = 0) => {
   if (s == null || !isFinite(s)) return '–'
@@ -138,13 +138,16 @@ function readHash() {
   const r = h.get('r')
   if (!r) return false
   try { run = unpackRun(r) } catch (e) { return 'This link is damaged or cut short.' }
-  lane = +(h.get('lane') || run.lane || store.get('lane') || 1)
-  if (!(lane >= 1 && lane <= 8)) lane = 1
+  // 'watch' = the lanes set on the watch during the run (each part snapped to its lane)
+  const asked = h.get('lane')
+  lane = asked ? +asked : run.lanes && run.lanes.length ? 'watch' : +(run.lane || store.get('lane') || 1)
+  if (lane !== 'watch' && !(lane >= 1 && lane <= 8)) lane = 1
   fit = fitTrack(run)
   return true
 }
 
-function current() { return snap && fit ? snapToTrack(run, lane, fit) : run }
+function current() { return snap && fit ? snapToTrack(run, lane === 'watch' ? null : lane, fit) : run }
+const watchLanes = () => (run.lanes || []).map(l => l[1]).filter((l, i, a) => i === 0 || l !== a[i - 1])
 
 function render() {
   const r = current(), laps = lapStats(r)
@@ -160,10 +163,13 @@ function render() {
     [hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '–', 'avg bpm'],
   ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')
 
-  $('lanes').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" aria-pressed="${n === lane}" data-lane="${n}">${n}</button>`).join('')
+  $('lanes').innerHTML = (run.lanes && run.lanes.length ? [`<button type="button" aria-pressed="${lane === 'watch'}" data-lane="watch">As set: ${watchLanes().join('→')}</button>`] : [])
+    .concat([1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" aria-pressed="${n === lane}" data-lane="${n}">${n}</button>`)).join('')
   $('snap').disabled = !fit
   $('fitNote').textContent = fit
-    ? `Track found from ${fit.n} GPS points (typical GPS error ${fit.rms.toFixed(1)} m). One lap of lane ${lane} is ${laneLap(lane).toFixed(2)} m.`
+    ? `Track found from ${fit.n} GPS points (typical GPS error ${fit.rms.toFixed(1)} m). ` + (lane === 'watch'
+      ? `Each part of the run is drawn in the lane set on the watch at the time (${[...new Set(watchLanes())].map(l => `lane ${l} = ${laneLap(l).toFixed(1)} m a lap`).join(', ')}).`
+      : `One lap of lane ${lane} is ${laneLap(lane).toFixed(2)} m.`)
     : 'No track shape found in this run (it needs reps with GPS going round the track), so the trace is shown as recorded.'
 
   // laps table
@@ -228,14 +234,14 @@ function drawMap(r) {
     track += `<path d="${stadium(outer + 1)}" fill="var(--track)"/>`
     track += `<path d="${stadium(TRACK.kerb)}" fill="var(--infield)"/>`
     for (let n = 1; n < 8; n++) track += `<path d="${stadium(TRACK.kerb + n * TRACK.laneWidth)}" fill="none" stroke="var(--lane)" stroke-width=".12"/>`
-    track += `<path d="${stadium(laneRadius(lane))}" fill="none" stroke="#fff" stroke-width=".35" stroke-dasharray="1.4 1.4" opacity=".55"/>`
+    for (const l of lane === 'watch' ? [...new Set(watchLanes())] : [lane]) track += `<path d="${stadium(laneRadius(l))}" fill="none" stroke="#fff" stroke-width=".35" stroke-dasharray="1.4 1.4" opacity=".55"/>`
   }
   svg.innerHTML = `<style>
       .rep{fill:none;stroke:var(--pacer);stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
       .other{fill:none;stroke:var(--ink-2);stroke-width:.8;stroke-dasharray:2 1.5;stroke-linejoin:round}
       .raw{fill:none;stroke:var(--raw);stroke-width:.55;opacity:.8;stroke-linejoin:round}
     </style>${track}${poly(otherLines, 'other')}${poly(rawLines, 'raw')}${poly(repLines, 'rep')}`
-  $('legend').innerHTML = `<span><i style="background:var(--pacer)"></i>Reps${snap && fit ? ` (lane ${lane})` : ''}</span>` +
+  $('legend').innerHTML = `<span><i style="background:var(--pacer)"></i>Reps${snap && fit ? (lane === 'watch' ? ' (lanes as set)' : ` (lane ${lane})`) : ''}</span>` +
     (rawLines.length ? '<span><i style="background:var(--raw)"></i>Reps as recorded</span>' : '') +
     (otherLines.length ? '<span><i style="background:var(--ink-2)"></i>Warm-up / cool-down</span>' : '')
 }
@@ -260,7 +266,9 @@ function show() {
 }
 $('lanes').addEventListener('click', e => {
   const b = e.target.closest('button[data-lane]'); if (!b) return
-  lane = +b.dataset.lane; store.set('lane', String(lane)); render()
+  lane = b.dataset.lane === 'watch' ? 'watch' : +b.dataset.lane
+  if (lane !== 'watch') store.set('lane', String(lane))
+  render()
 })
 $('snap').addEventListener('change', e => { snap = e.target.checked; render() })
 $('dl').addEventListener('click', download)

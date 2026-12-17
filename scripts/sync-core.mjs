@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const copies = {
   'watch/track-pacer-ext/shared': ['pacer-core.js'],
-  'watch/track-pacer-app/shared': ['pacer-core.js', 'run-file.js'],
+  'watch/track-pacer-app/shared': ['pacer-core.js', 'run-file.js', 'presets.js'],
 }
 for (const [dir, files] of Object.entries(copies)) {
   mkdirSync(join(root, dir), { recursive: true })

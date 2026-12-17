@@ -41,6 +41,8 @@ async function load(entry, clock) {
     Page: def => { ctx.def = def }, AppSideService: def => { ctx.def = def },
     setInterval: (fn, ms) => { const t = { fn, ms, next: 0, on: true }; timers.push(t); return t },
     clearInterval: t => { if (t) t.on = false },
+    setTimeout: (fn, ms) => { const t = { fn, at: clock.now + (ms || 0), on: true, once: true }; timers.push(t); return t },
+    clearTimeout: t => { if (t) t.on = false },
     Date: { now: () => clock.now },
   }
   vm.createContext(ctx)
@@ -80,19 +82,25 @@ async function boot({ settings = {}, code = '2x400@2:00r1:00', phone = true, car
   w.page.build()
   await flush()
   let lastGeo = 0
-  w.run = ms => {
+  w.run = (ms, step = 50) => {
     const end = clock.now + ms
     while (clock.now < end) {
-      clock.now += 50; sim.now = clock.now
+      clock.now += step; sim.now = clock.now
       if (clock.now - lastGeo >= 1000) {
         lastGeo = clock.now
         sim.gps = w.gpsFn(clock.now); sim.hr = w.hr
         for (const cb of sim.geoCbs) cb()
       }
-      for (const t of page.timers) if (t.on && clock.now >= t.next) { t.next = clock.now + t.ms; t.fn() }
+      for (const t of page.timers.slice()) {
+        if (!t.on) continue
+        if (t.once) { if (clock.now >= t.at) { t.on = false; t.fn() } } else if (clock.now >= t.next) { t.next = clock.now + t.ms; t.fn() }
+      }
+      if (page.timers.length > 200) for (let i = page.timers.length - 1; i >= 0; i--) if (!page.timers[i].on) page.timers.splice(i, 1)
     }
   }
   w.press = (key, ev = 'click') => sim.keyCb(key, ev)
+  w.swipe = dir => sim.gestureCb(dir)
+  w.tap = btn => { const b = sim.widgets.find(x => x.type === 'BUTTON' && x.visible && x.text === btn); if (!b) throw new Error(`no visible button ${btn}`); b.click_func() }
   w.text = name => w.page.state.w[name].text
   w.buzzKinds = since => sim.buzzes.filter(b => b.at >= since).map(b => [b.at - since, JSON.stringify(b.pattern)])
   return w
@@ -118,15 +126,15 @@ test('full session: warm-up, 3-2-1-GO, reps, skipped rest, cool-down, run sent t
   w.press('UP')
   w.run(30_000)
   // pause the warm-up for 10 s, then resume
-  w.press('DOWN'); assert.equal(w.text('phase'), 'PAUSED')
+  w.press('UP'); assert.equal(w.text('phase'), 'PAUSED')
   w.run(10_000)
-  w.press('DOWN'); assert.notEqual(w.text('phase'), 'PAUSED')
+  w.press('UP'); assert.notEqual(w.text('phase'), 'PAUSED')
   w.run(5_000)
   assert.equal(w.text('big'), '0:35', 'warm-up clock excludes the pause')
 
   // bottom button: 3-2-1-GO into rep 1
   const t0 = w.clock.now
-  w.press('UP')
+  w.press('DOWN')
   let repStart = t0 + 3000
   w.gpsFn = now => (now < repStart ? lane2(0) : lane2((now - repStart) / 1000 * LAP2 / 120))
   w.hr = 165
@@ -145,7 +153,7 @@ test('full session: warm-up, 3-2-1-GO, reps, skipped rest, cool-down, run sent t
   w.hr = 125
   w.run(17_000)
   const skipAt = w.clock.now
-  w.press('UP')
+  w.press('DOWN')
   repStart = skipAt + 3000
   w.gpsFn = now => (now < repStart ? lane2(0) : lane2((now - repStart) / 1000 * LAP2 / 120))
   w.hr = 170
@@ -158,10 +166,10 @@ test('full session: warm-up, 3-2-1-GO, reps, skipped rest, cool-down, run sent t
   // cool-down, then finish with the bottom button
   w.gpsFn = () => toLatLon(150, 10)
   w.hr = 110
-  w.press('UP')
+  w.press('DOWN')
   assert.equal(w.text('top'), 'COOL-DOWN')
   w.run(20_000)
-  w.press('UP')
+  w.press('DOWN')
   assert.equal(w.page.state.phase, 'done')
   await flush()
   assert.match(w.text('phase'), /On your phone/)
@@ -191,23 +199,23 @@ test('full session: warm-up, 3-2-1-GO, reps, skipped rest, cool-down, run sent t
   assert.equal(w.sim.storage.get('pendingSend'), '')
 })
 
-test('pausing a rep with the bottom button stops the pacer and the recording; hold bottom ends', async () => {
+test('pausing a rep with the top button stops the pacer and the recording; hold top ends', async () => {
   const w = await boot({ settings: { warmup: false } })
   w.gpsFn = () => lane2(0)
   w.press('UP')
   w.run(10_000 + 30_000) // get-ready 10 s, then 30 s of rep 1
   assert.equal(w.text('top'), 'REP 1/2 · 400 m')
-  w.press('DOWN')
+  w.press('UP')
   const vt = w.page.state.runner.vt
   w.run(15_000)
   assert.equal(w.text('phase'), 'PAUSED')
   assert.ok(Math.abs(w.page.state.runner.vt - vt) < 0.01, 'pacer frozen')
   const last = w.page.state.pts.slice(-10)
   assert.ok(last.every(p => p[1] == null), 'no positions while paused')
-  w.press('DOWN')
+  w.press('UP')
   w.run(1000)
   assert.ok(w.page.state.runner.vt > vt, 'running again')
-  assert.equal(w.press('DOWN', 'long'), true)
+  assert.equal(w.press('UP', 'long'), true)
   assert.equal(w.page.state.phase, 'done')
 })
 
@@ -258,4 +266,149 @@ test('closed mid-rep and reopened: carries on where it was', async () => {
   assert.ok(w2.page.state.pts.length >= n - 1, 'recorded points kept')
   w2.run(1000)
   assert.equal(w2.text('top'), 'REP 1/2 · 400 m')
+})
+
+/* ---------- cue timing ---------- */
+// Every buzz of a rep against its exact due time: 5-4-3-2-1 into each 100 m, then the mark.
+test('cue timing: every count and mark lands within 10 ms of its due time', async () => {
+  for (const pace of ['2:00', '1:58', '1:07']) {
+    const w = await boot({ settings: { warmup: false, cooldown: false, record: false }, code: `1x400@${pace}` })
+    const t0 = w.clock.now
+    w.press('UP')
+    w.run(10_000 + 125_000, 5) // 5 ms steps: fine enough to see the error
+    const [m, sec] = pace.split(':').map(Number), lap = m * 60 + sec, rep0 = t0 + 10_000
+    const due = []
+    for (let k = 5; k >= 1; k--) due.push(['count', 10_000 - k * 1000]) // get-ready 5-4-3-2-1
+    due.push(['go', 10_000])
+    for (const d of [100, 200, 300, 400]) {
+      const t = d / 400 * lap * 1000
+      for (let k = 5; k >= 1; k--) if (t - k * 1000 > (d - 100) / 400 * lap * 1000 + 400) due.push(['count', 10_000 + t - k * 1000])
+      due.push([d === 400 ? 'finish' : 'mark', 10_000 + t])
+    }
+    const kinds = { [COUNT]: 'count', [GO]: 'go', [JSON.stringify([{ type: 9, duration: 450 }])]: 'mark', [JSON.stringify([{ type: 9, duration: 300 }, { type: 10, duration: 150 }, { type: 9, duration: 700 }])]: 'finish' }
+    const got = w.sim.buzzes.filter(b => b.at >= t0).map(b => [kinds[JSON.stringify(b.pattern)] || 'other', b.at - t0])
+    assert.equal(got.map(g => g[0]).join(), due.map(d => d[0]).join(), `${pace}: buzz order`)
+    const errs = got.map((g, i) => g[1] - due[i][1])
+    assert.ok(errs.every(e => e >= 0 && e <= 10), `${pace}: late by ${Math.min(...errs)}..${Math.max(...errs)} ms`)
+    assert.equal(rep0 - t0, 10_000)
+  }
+})
+
+test('cue timing after a skipped rest: 3-2-1-GO one second apart, then the 100 m cues from GO', async () => {
+  const w = await boot({ settings: { warmup: false, cooldown: false, record: false }, code: '2x400@2:00r1:00' })
+  w.press('UP')
+  w.run(10_000 + 120_000 + 20_000)
+  const t = w.clock.now
+  w.press('DOWN')
+  w.run(3000 + 31_000, 5)
+  const got = w.buzzKinds(t)
+  const counts = got.filter(x => x[1] === COUNT).map(x => x[0])
+  const go = got.find(x => x[1] === GO)[0]
+  assert.ok(counts[0] <= 10 && Math.abs(counts[1] - 1000) <= 10 && Math.abs(counts[2] - 2000) <= 10, `3-2-1 at ${counts.slice(0, 3)}`)
+  assert.ok(Math.abs(go - 3000) <= 10, `GO at ${go}`)
+  // first count into 100 m is at GO + 25 s
+  assert.ok(Math.abs(counts[3] - (go + 25_000)) <= 10, `count 5 into 100 m at ${counts[3] - go} ms after GO`)
+})
+
+/* ---------- swipe pages and settings on the watch ---------- */
+test('swipe: heart rate and live pace page, then settings', async () => {
+  const w = await boot({ settings: { warmup: false } })
+  w.gpsFn = now => lane2(now / 1000 * 400 / 120) // 2:00 per 400
+  w.hr = 158
+  w.press('UP')
+  w.run(10_000 + 40_000)
+  w.swipe('up')
+  assert.equal(w.page.state.view, 'stats')
+  assert.equal(w.text('sHr'), '158')
+  const [m, sec] = w.text('sPace').split(' ')[0].split(':').map(Number)
+  assert.ok(Math.abs(m * 60 + sec - 120) <= 2, `live pace ${w.text('sPace')}`)
+  assert.match(w.text('sLap'), /^Lap 0:(39|40|41) · 1\d\d m/)
+  assert.equal(w.page.state.w.top.visible, false, 'pacer page hidden')
+  w.swipe('up')
+  assert.equal(w.page.state.view, 'settings')
+  w.swipe('up')
+  assert.equal(w.page.state.view, 'main')
+  w.swipe('down')
+  assert.equal(w.page.state.view, 'settings')
+  assert.equal(w.swipe('right'), true, 'swipe right goes back to the pacer, not out of the app')
+  assert.equal(w.page.state.view, 'main')
+  assert.equal(w.swipe('right'), true, 'mid-session: no accidental exit')
+  // buttons still work from any page
+  w.swipe('up'); w.press('UP')
+  assert.equal(w.page.state.runner.paused, true)
+})
+
+test('lane changed on the watch mid-session: logged with its time and sent with the run', async () => {
+  const w = await boot({ settings: { lane: 8, cooldown: true } })
+  w.gpsFn = now => lane2(now / 1000 * 3.3)
+  w.press('UP') // warm-up in lane 8
+  w.run(60_000)
+  w.swipe('down') // settings
+  assert.equal(w.text('cLane'), 'Lane 8')
+  for (let i = 0; i < 6; i++) w.tap('−')
+  assert.equal(w.text('cLane'), 'Lane 2')
+  w.swipe('up') // back to the pacer
+  w.press('DOWN') // 3-2-1-GO into rep 1
+  w.run(3000 + 120_000 + 60_000 + 120_000 + 500)
+  assert.equal(w.page.state.phase, 'cdPrompt')
+  assert.equal(w.press('UP'), true)
+  assert.equal(w.page.state.phase, 'cdPrompt', 'top button does not end or skip here')
+  w.swipe('down')
+  for (let i = 0; i < 6; i++) w.tap('+')
+  w.swipe('up')
+  w.press('DOWN') // cool-down
+  w.run(30_000)
+  w.press('DOWN') // finish
+  await flush()
+  const run = unpackRun(JSON.parse(w.sideSim.settings.get('runs'))[0].packed)
+  assert.deepEqual(run.lanes.map(l => l[1]), [8, 2, 8])
+  assert.ok(Math.abs(run.lanes[1][0] - 60) < 1 && run.lanes[2][0] > 300, `lane times ${JSON.stringify(run.lanes)}`)
+  // the lane stays on the watch for next time
+  assert.equal(JSON.parse(w.sim.storage.get('settings')).lane, 8)
+})
+
+test('workout menu on the watch: pick 800s, change pace and reps, use it', async () => {
+  const w = await boot()
+  w.swipe('down')
+  assert.match(w.page.state.w.cWorkout.text, /2 × 400 m ›/)
+  w.page.state.w.cWorkout.click_func()
+  assert.equal(w.page.state.view, 'picker')
+  assert.equal(w.text('pName'), '12 × 400')
+  for (let i = 0; i < 4; i++) w.tap('›')
+  assert.equal(w.text('pName'), '6 × 800')
+  w.tap('+'); w.tap('+') // first + is pace (row order: pace, reps)
+  assert.equal(w.text('pPace'), '2:02 /400')
+  w.page.state.w.pRepsM.click_func()
+  assert.equal(w.text('pReps'), '5 reps')
+  w.tap('USE')
+  assert.equal(w.page.state.view, 'main')
+  assert.equal(w.text('big'), '5 × 800')
+  assert.match(w.text('line1'), /2:02 per 400/)
+  // ladder: reps row hidden
+  w.swipe('down'); w.page.state.w.cWorkout.click_func()
+  for (let i = 0; i < 4; i++) w.tap('›')
+  assert.equal(w.text('pName'), 'Ladder')
+  assert.equal(w.page.state.w.pReps.visible, false)
+  w.tap('USE')
+  assert.match(w.text('line1'), /400 · 800 · 2×1200 · 800 · 400/)
+  // the workout can't be swapped mid-session
+  w.press('UP'); w.swipe('down'); w.page.state.w.cWorkout.click_func()
+  assert.equal(w.page.state.view, 'settings')
+  assert.match(w.text('cTitle'), /End the session/)
+})
+
+test('phone sync keeps what was chosen on the watch, unless changed again on the phone', async () => {
+  const w = await boot({ code: '2x400@2:00r1:00', settings: { lane: 3 } })
+  // choose 6 x 800 and lane 5 on the watch
+  w.swipe('down'); w.tap('+'); w.tap('+')
+  w.page.state.w.cWorkout.click_func(); for (let i = 0; i < 4; i++) w.tap('›'); w.tap('USE')
+  assert.equal(w.text('big'), '6 × 800')
+  // the phone sends the same as before: nothing changes
+  w.page.onCall({ method: 'WORKOUT', params: { code: '2x400@2:00r1:00', settings: { lane: 3 } } })
+  assert.equal(w.text('big'), '6 × 800')
+  assert.equal(w.page.lane(), 5)
+  // a new workout and lane chosen on the phone: adopted
+  w.page.onCall({ method: 'WORKOUT', params: { code: '4x1200@2:00r2:00', settings: { lane: 1 } } })
+  assert.equal(w.text('big'), '4 × 1200')
+  assert.equal(w.page.lane(), 1)
 })

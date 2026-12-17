@@ -1,10 +1,13 @@
 /*
  * Track Pacer Run: standalone Zepp OS app (Amazfit Balance).
  *
- * Buttons (the watch's own):  top = Next   bottom = Pause / Resume
- *   Next: start the session -> (warm-up) -> 3-2-1-GO into rep 1 -> skip a rest (3-2-1-GO)
- *         -> after the last rep: cool-down -> finish.   Hold bottom = end the session.
- * The same actions are on screen as taps.
+ * Buttons (the watch's own):
+ *   top    = Play / Pause   (idle: start the session; hold = end the session)
+ *   bottom = Lap            (warm-up -> 3-2-1-GO into rep 1, skip a rest with 3-2-1-GO,
+ *                            last rep done -> cool-down, cool-down -> finish)
+ * Swipe up / down: Pacer  <->  Heart rate & pace  <->  Settings (lane, workout menu, switches).
+ * The lane can be changed at any time; each change is logged with its time, so the run page
+ * snaps each part of the run to the lane you were in.
  *
  * If "Record" is on, it records GPS + heart rate once a second. Positions are left out
  * while you stand still (get-ready, rests, pauses), so rests add no distance. When you
@@ -17,30 +20,35 @@
  */
 import { createWidget, widget, prop, align, text_style } from '@zos/ui'
 import { Vibrator, Geolocation, HeartRate, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, VIBRATOR_SCENE_STRONG_REMINDER } from '@zos/sensor'
-import { onKey, offKey, KEY_UP, KEY_DOWN, KEY_SELECT, KEY_HOME, KEY_SHORTCUT, KEY_BACK, KEY_EVENT_CLICK, KEY_EVENT_LONG_PRESS } from '@zos/interaction'
+import { onKey, offKey, onGesture, offGesture, KEY_UP, KEY_DOWN, KEY_SELECT, KEY_HOME, KEY_SHORTCUT, KEY_BACK, KEY_EVENT_CLICK, KEY_EVENT_LONG_PRESS, GESTURE_UP, GESTURE_DOWN, GESTURE_LEFT, GESTURE_RIGHT } from '@zos/interaction'
 import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, pausePalmScreenOff, resetPalmScreenOff, setWakeUpRelaunch } from '@zos/display'
 import { LocalStorage } from '@zos/storage'
 import { writeFileSync, readFileSync, rmSync } from '@zos/fs'
 import { px } from '@zos/utils'
 import { BasePage } from '@zeppos/zml/base-page'
-import { createRunner, decodeWorkout, totals, fmt, fmtPace, DEFAULT_SETTINGS } from '../shared/pacer-core'
-import { packRun, unpackRun, cumulative } from '../shared/run-file'
+import { createRunner, decodeWorkout, encodeWorkout, totals, fmt, fmtPace, DEFAULT_SETTINGS } from '../shared/pacer-core'
+import { packRun, unpackRun, cumulative, haversine } from '../shared/run-file'
+import { PRESETS, presetBlocks, presetTitle } from '../shared/presets'
 
 const C = {
   bg: 0x0a1520, ring: 0x1a2c3a, pacer: 0x3be3c4, ink: 0xe7eef3, dim: 0x93a7b6,
-  rest: 0xf5a524, red: 0xf97066, btn: 0x183044, btnPress: 0x24394b,
+  rest: 0xf5a524, red: 0xf97066, btn: 0x183044, btnPress: 0x24394b, heart: 0xf97066,
 }
 const DEFAULT_CODE = '12x400@2:00r1:00'
 const GO_COUNT = 3
 const RESUME_MAX_MS = 4 * 3600 * 1000 // reopen within 4 h = carry on the session
 const CHUNK = 1800
+const VIEWS = ['main', 'stats', 'settings'] // swipe order
 const storage = new LocalStorage()
 const safe = f => { try { return f() } catch (e) { return undefined } }
+const clampLane = n => Math.max(1, Math.min(8, Math.round(n) || 1))
 
 /* ---------- vibration ---------- */
 const vib = new Vibrator()
 const vtype = safe(() => vib.getType())
+let lastFinishBuzz = -1e9
 function buzz(kind) {
+  if (kind === 'finish') { const now = Date.now(); if (now - lastFinishBuzz < 2500) return; lastFinishBuzz = now } // last rep + session end: one buzz
   try {
     if (vtype) {
       const S = { type: vtype.STRONG_SHORT }, P = ms => ({ type: vtype.PAUSE, duration: ms }), L = ms => ({ type: vtype.CONTINUOUS, duration: ms })
@@ -61,11 +69,17 @@ function buzz(kind) {
 const geo = safe(() => new Geolocation())
 const hrs = safe(() => new HeartRate())
 const fix = { lat: null, lon: null, at: 0 }
+const fixes = [] // recent fixes for the live pace: { at, lat, lon }
 let sensorsOn = false
 const onGeo = () => safe(() => {
   if (geo.getStatus() === 'A') {
     const lat = geo.getLatitude({ format: 'DD' }), lon = geo.getLongitude({ format: 'DD' })
-    if (typeof lat === 'number' && typeof lon === 'number') { fix.lat = lat; fix.lon = lon; fix.at = Date.now() }
+    if (typeof lat === 'number' && typeof lon === 'number') {
+      const now = Date.now()
+      fix.lat = lat; fix.lon = lon; fix.at = now
+      fixes.push({ at: now, lat, lon })
+      while (fixes.length && now - fixes[0].at > 15000) fixes.shift()
+    }
   }
 })
 const onHr = () => {}
@@ -83,6 +97,17 @@ function sensorsStop() {
 }
 const gpsReady = () => fix.at && Date.now() - fix.at < 5000
 const heartRate = () => { const v = safe(() => hrs.getCurrent()); return typeof v === 'number' && v > 0 && v < 250 ? Math.round(v) : 0 }
+/* Live pace from the last ~8 s of GPS, in seconds per km (null when standing or no GPS). */
+function livePace() {
+  const now = Date.now()
+  const recent = fixes.filter(f => now - f.at <= 8500)
+  if (recent.length < 3 || now - recent[recent.length - 1].at > 3000) return null
+  let d = 0
+  for (let i = 1; i < recent.length; i++) d += haversine([recent[i - 1].lat, recent[i - 1].lon], [recent[i].lat, recent[i].lon])
+  const t = (recent[recent.length - 1].at - recent[0].at) / 1000
+  if (t < 2 || d / t < 1) return null // slower than 1 m/s: standing / walking
+  return t / d * 1000
+}
 
 /* ---------- screen on during a session ---------- */
 function screenOn(on) {
@@ -98,10 +123,10 @@ function screenOn(on) {
 /* ---------- storage ---------- */
 const readFile = path => safe(() => readFileSync({ path, options: { encoding: 'utf8' } }))
 const writeFile = (path, data) => safe(() => writeFileSync({ path, data, options: { encoding: 'utf8' } }))
+const readJSON = (k, d) => { const v = safe(() => JSON.parse(storage.getItem(k, '') || 'null')); return v == null ? d : v }
 function loadConfig() {
-  let code = DEFAULT_CODE, settings = { ...DEFAULT_SETTINGS }
-  code = safe(() => storage.getItem('workoutCode', DEFAULT_CODE)) || DEFAULT_CODE
-  safe(() => { settings = { ...settings, ...JSON.parse(storage.getItem('settings', '{}') || '{}') } })
+  const code = safe(() => storage.getItem('workoutCode', DEFAULT_CODE)) || DEFAULT_CODE
+  const settings = { ...DEFAULT_SETTINGS, lane: 1, ...readJSON('settings', {}) }
   return { code, settings }
 }
 function describe(blocks) {
@@ -111,37 +136,60 @@ function describe(blocks) {
   const pace = allSame ? `@ ${fmtPace(blocks[0].pace * 0.4)} per 400 m` : 'mixed paces'
   return { shape, pace, total: `${(t.dist / 1000).toFixed(1)} km · about ${fmt(t.total)}` }
 }
-// top button = Next, bottom button = Pause / Resume (hold = end)
-const keySide = key => (key === KEY_UP || key === KEY_SELECT || key === KEY_HOME ? 'next' : key === KEY_DOWN || key === KEY_SHORTCUT || key === KEY_BACK ? 'pause' : null)
+// top button = Play / Pause, bottom button = Lap
+const keySide = key => (key === KEY_UP || key === KEY_SELECT || key === KEY_HOME ? 'play' : key === KEY_DOWN || key === KEY_SHORTCUT || key === KEY_BACK ? 'lap' : null)
 
 Page(
   BasePage({
     state: {
-      w: {}, timer: null, blocks: null, settings: null, code: DEFAULT_CODE, error: '',
+      w: {}, g: { main: [], stats: [], settings: [], picker: [] }, timer: null, precise: null,
+      blocks: null, settings: null, code: DEFAULT_CODE, error: '', view: 'main',
       phase: 'idle', // idle | warmup | intervals | cdPrompt | cooldown | done
       t0: 0, phaseAt: 0, runner: null, held: false, heldAt: 0, heldTotal: 0,
-      laps: [], lapKey: null, pts: [], lastSec: -1, lastSave: 0, lastPtsSave: 0,
+      laps: [], lapKey: null, lanes: [], pts: [], lastSec: -1, lastSave: 0, lastPtsSave: 0,
+      lapDist: 0, lapPrev: null, lapT0: 0,
       flash: null, note: null, send: null, summary: null,
+      pick: { i: 0, lapSec: 120, reps: 12 },
     },
 
     onInit() {
       this.applyConfig(loadConfig())
+      const pick = readJSON('pick', null)
+      if (pick && PRESETS[pick.i]) this.state.pick = pick
       this.request({ method: 'GET_WORKOUT' })
-        .then(res => { if (res && res.code) this.saveConfig(res.code, res.settings) })
+        .then(res => { if (res && res.code) this.fromPhone(res.code, res.settings) })
         .catch(() => {})
     },
     onCall(data) {
-      if (data && data.method === 'WORKOUT') this.saveConfig(data.params.code, data.params.settings)
+      if (data && data.method === 'WORKOUT') this.fromPhone(data.params.code, data.params.settings)
     },
-    saveConfig(code, settings) {
-      if (this.state.phase !== 'idle' && this.state.phase !== 'done') return
-      try {
-        decodeWorkout(code)
-        storage.setItem('workoutCode', code)
-        if (settings) storage.setItem('settings', JSON.stringify(settings))
-        this.applyConfig(loadConfig())
+    /* The phone only overrides what was changed on the phone since it last synced, so a
+       lane or workout chosen on the watch is kept until you change it on the phone. */
+    fromPhone(code, settings) {
+      const seen = readJSON('phoneSeen', null)
+      const st = this.state
+      const active = this.active()
+      let changed = false
+      if (!active && code && (!seen || seen.code !== code)) {
+        try { decodeWorkout(code); storage.setItem('workoutCode', code); changed = true } catch (e) {}
+      }
+      if (settings) {
+        const cur = { ...readJSON('settings', {}) }
+        for (const k of Object.keys(settings)) {
+          if (!seen || JSON.stringify((seen.settings || {})[k]) !== JSON.stringify(settings[k])) {
+            if (k === 'lane' && active) continue // mid-session the watch's lane wins
+            cur[k] = settings[k]; changed = true
+          }
+        }
+        storage.setItem('settings', JSON.stringify(cur))
+      }
+      storage.setItem('phoneSeen', JSON.stringify({ code, settings: settings || {} }))
+      if (changed) {
+        const cfg = loadConfig()
+        if (active) st.settings = { ...cfg.settings, lane: this.lane() }
+        else this.applyConfig(cfg)
         this.render()
-      } catch (e) {}
+      }
     },
     applyConfig({ code, settings }) {
       const st = this.state
@@ -149,63 +197,157 @@ Page(
       st.settings = settings
     },
     opt(k) { return this.state.settings[k] !== false }, // warmup, cooldown, record: on unless turned off
+    lane() { return clampLane(this.state.settings.lane || 1) },
+    active() { const p = this.state.phase; return p !== 'idle' && p !== 'done' },
+    setSetting(k, v) {
+      const st = this.state
+      st.settings = { ...st.settings, [k]: v }
+      safe(() => storage.setItem('settings', JSON.stringify({ ...readJSON('settings', {}), [k]: v })))
+    },
 
+    /* ---------- widgets ---------- */
     build() {
-      const W = this.state.w
+      const st = this.state, W = st.w, G = st.g
       createWidget(widget.FILL_RECT, { x: 0, y: 0, w: px(480), h: px(480), color: C.bg })
+      const T = (grp, y, h, size, color, x = 40, w = 400) => {
+        const t = createWidget(widget.TEXT, { x: px(x), y: px(y), w: px(w), h: px(h), text: '', text_size: px(size), color, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.ELLIPSIS })
+        G[grp].push(t); return t
+      }
+      const B = (grp, x, y, w, h, text, click, opts = {}) => {
+        const b = createWidget(widget.BUTTON, {
+          x: px(x), y: px(y), w: px(w), h: px(h), radius: px(Math.min(h, w) / 2), text, text_size: px(opts.size || 30),
+          color: opts.color || C.ink, normal_color: opts.normal || C.btn, press_color: opts.press || C.btnPress, click_func: click,
+          ...(opts.long ? { longpress_func: opts.long } : {}),
+        })
+        G[grp].push(b); return b
+      }
+
+      // main (pacer)
       W.ringBg = createWidget(widget.ARC, { x: px(6), y: px(6), w: px(468), h: px(468), radius: px(234), start_angle: -90, end_angle: 270, line_width: px(10), color: C.ring })
       W.ring = createWidget(widget.ARC, { x: px(6), y: px(6), w: px(468), h: px(468), radius: px(234), start_angle: -90, end_angle: -90, line_width: px(10), color: C.pacer })
-      const T = (y, h, size, color) => createWidget(widget.TEXT, { x: px(40), y: px(y), w: px(400), h: px(h), text: '', text_size: px(size), color, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.ELLIPSIS })
-      W.top = T(62, 40, 30, C.dim)
-      W.phase = T(100, 36, 28, C.pacer)
-      W.big = T(140, 140, 112, C.ink)
-      W.line1 = T(282, 40, 32, C.ink)
-      W.line2 = T(322, 36, 26, C.dim)
-      const B = (x, w, text, color, normal, press, click, longpress) => createWidget(widget.BUTTON, {
-        x: px(x), y: px(366), w: px(w), h: px(70), radius: px(35), text, text_size: px(30), color,
-        normal_color: normal, press_color: press, click_func: click, ...(longpress ? { longpress_func: longpress } : {}),
-      })
-      W.btnL = B(88, 148, 'Pause', C.ink, C.btn, C.btnPress, () => this.togglePause(), () => this.finish())
-      W.btnR = B(244, 148, 'Next', C.ink, C.btn, C.btnPress, () => this.next())
-      W.start = B(110, 260, 'START', C.bg, C.pacer, 0x2bb39a, () => this.next())
+      G.main.push(W.ringBg, W.ring)
+      W.top = T('main', 62, 40, 30, C.dim)
+      W.phase = T('main', 100, 36, 28, C.pacer)
+      W.big = T('main', 140, 140, 112, C.ink)
+      W.line1 = T('main', 282, 40, 32, C.ink)
+      W.line2 = T('main', 322, 36, 26, C.dim)
+      W.btnL = B('main', 88, 366, 148, 70, 'Pause', () => this.leftButton(), { long: () => this.finish() })
+      W.btnR = B('main', 244, 366, 148, 70, 'Lap', () => this.lap())
+      W.start = B('main', 110, 366, 260, 70, 'START', () => this.play(), { color: C.bg, normal: C.pacer, press: 0x2bb39a })
+
+      // stats (heart rate and pace)
+      W.sTitle = T('stats', 52, 40, 28, C.dim)
+      W.sHr = T('stats', 92, 110, 100, C.heart)
+      W.sHrUnit = T('stats', 198, 30, 24, C.dim)
+      W.sPace = T('stats', 234, 76, 66, C.ink)
+      W.sPaceKm = T('stats', 308, 34, 28, C.dim)
+      W.sLap = T('stats', 350, 36, 26, C.ink, 60, 360)
+      W.sGps = T('stats', 392, 32, 22, C.dim, 100, 280)
+
+      // settings
+      W.cTitle = T('settings', 44, 40, 28, C.dim)
+      B('settings', 80, 96, 90, 72, '−', () => this.changeLane(-1), { size: 44 })
+      W.cLane = T('settings', 96, 72, 40, C.pacer, 170, 140)
+      B('settings', 310, 96, 90, 72, '+', () => this.changeLane(1), { size: 44 })
+      W.cWorkout = B('settings', 52, 182, 376, 66, '', () => this.openPicker(), { size: 26 })
+      W.cWarm = B('settings', 60, 260, 176, 62, '', () => this.toggleOpt('warmup'), { size: 24 })
+      W.cCool = B('settings', 244, 260, 176, 62, '', () => this.toggleOpt('cooldown'), { size: 24 })
+      W.cRec = B('settings', 100, 334, 280, 62, '', () => this.toggleOpt('record'), { size: 24 })
+      W.cHint = T('settings', 408, 30, 20, C.dim, 120, 240)
+
+      // workout menu
+      W.pTitle = T('picker', 40, 36, 26, C.dim)
+      B('picker', 36, 84, 70, 100, '‹', () => this.pickMove(-1), { size: 48 })
+      W.pName = T('picker', 84, 64, 46, C.ink, 106, 268)
+      W.pTotal = T('picker', 146, 36, 22, C.dim, 106, 268)
+      B('picker', 374, 84, 70, 100, '›', () => this.pickMove(1), { size: 48 })
+      W.pDetail = T('picker', 188, 34, 22, C.pacer, 60, 360)
+      W.pPaceM = B('picker', 64, 228, 90, 64, '−', () => this.pickPace(-1), { size: 40 })
+      W.pPace = T('picker', 228, 64, 32, C.ink, 154, 172)
+      W.pPaceP = B('picker', 326, 228, 90, 64, '+', () => this.pickPace(1), { size: 40 })
+      W.pRepsM = B('picker', 64, 300, 90, 64, '−', () => this.pickReps(-1), { size: 40 })
+      W.pReps = T('picker', 300, 64, 32, C.ink, 154, 172)
+      W.pRepsP = B('picker', 326, 300, 90, 64, '+', () => this.pickReps(1), { size: 40 })
+      B('picker', 96, 380, 150, 66, 'USE', () => this.pickUse(), { color: C.bg, normal: C.pacer, press: 0x2bb39a })
+      B('picker', 254, 380, 130, 66, 'Back', () => this.show('settings'))
+
+      // page dots (pacer / heart rate / settings)
+      W.dots = VIEWS.map((v, i) => createWidget(widget.CIRCLE, { center_x: px(458), center_y: px(222 + i * 18), radius: px(5), color: C.ring }))
 
       onKey({ callback: (key, ev) => this.onKey(key, ev) })
+      safe(() => onGesture({ callback: ev => this.onGesture(ev) }))
       safe(() => setWakeUpRelaunch({ relaunch: true }))
       if (!this.restoreSession()) {
         if (this.opt('record')) sensorsStart()
         if (safe(() => storage.getItem('pendingSend', '')) === '1') this.sendRun()
       }
-      clearInterval(this.state.timer)
-      this.state.timer = setInterval(() => this.loop(), 100)
+      clearInterval(st.timer)
+      st.timer = setInterval(() => this.loop(), 100)
+      this.show('main')
+    },
+
+    show(view) {
+      const st = this.state
+      st.view = view
+      for (const [grp, list] of Object.entries(st.g)) for (const w of list) w.setProperty(prop.VISIBLE, grp === view)
+      st.w.dots.forEach((d, i) => d.setProperty(prop.MORE, { color: VIEWS[i] === view || (view === 'picker' && VIEWS[i] === 'settings') ? C.pacer : C.ring }))
       this.render()
     },
 
-    /* ---------- buttons ---------- */
+    /* ---------- buttons and gestures ---------- */
     onKey(key, ev) {
       const side = keySide(key), st = this.state
       if (!side) { st.note = { text: `Key ${key}: not used`, until: Date.now() + 2000 }; return false }
-      const active = st.phase !== 'idle' && st.phase !== 'done'
+      const active = this.active()
       if (ev === KEY_EVENT_LONG_PRESS) {
-        if (side === 'pause' && active) { this.finish(); return true }
+        if (side === 'play' && active) { this.finish(); return true }
         return active
       }
       if (ev !== KEY_EVENT_CLICK) return active
-      if (side === 'next') { this.next(); return true }
-      if (active) { this.togglePause(); return true }
-      return false // idle / done: bottom button keeps its normal job
+      if (side === 'play') { this.play(); return true }
+      if (active) { this.lap(); return true }
+      return false // idle / done: the bottom button keeps its normal job
+    },
+    onGesture(ev) {
+      const st = this.state
+      if (ev === GESTURE_UP || ev === GESTURE_DOWN) {
+        const cur = st.view === 'picker' ? 'settings' : st.view
+        const i = VIEWS.indexOf(cur), n = VIEWS.length
+        this.show(VIEWS[(i + (ev === GESTURE_UP ? 1 : n - 1)) % n])
+        return true
+      }
+      if (ev === GESTURE_RIGHT || ev === GESTURE_LEFT) {
+        if (st.view !== 'main') { this.show('main'); return true }
+        return this.active() // don't leave the app by accident mid-session
+      }
+      return false
     },
 
-    next() {
-      const st = this.state, now = Date.now(), R = st.runner
+    /* Top button: start / pause / resume; on the done screen, send again or a new session. */
+    play() {
+      const st = this.state
       if (st.phase === 'idle') return this.begin()
-      if (st.phase === 'done') return this.sendRun()
+      if (st.phase === 'done') {
+        if (st.send && !st.send.ok && !st.send.busy) return this.sendRun()
+        return this.reset()
+      }
+      if (st.phase === 'cdPrompt') { st.note = { text: 'Lap button: cool-down', until: Date.now() + 2000 }; this.render(); return }
+      this.togglePause()
+    },
+    /* On-screen left button: Pause / Resume, or Finish after the last rep. */
+    leftButton() { if (this.state.phase === 'cdPrompt') this.finish(); else this.togglePause() },
+
+    /* Bottom button: the next part of the session. */
+    lap() {
+      const st = this.state, now = Date.now(), R = st.runner
+      if (!this.active()) return
       if (st.held) this.togglePause()
       if (st.phase === 'warmup') return this.startIntervals(now, GO_COUNT)
       if (st.phase === 'cdPrompt') return this.startCooldown()
       if (st.phase === 'cooldown') return this.finish()
       if (st.phase === 'intervals' && R && !R.done) {
         const s = R.current()
-        if (s.type === 'rep') { buzz('tick'); return }
+        if (s.type === 'rep') { buzz('tick'); st.note = { text: 'Lap: only between reps', until: now + 1500 }; this.render(); return }
         if (R.paused) R.resume(now)
         R.goNow(now, GO_COUNT)
         this.handle(R.tick(now))
@@ -224,10 +366,53 @@ Page(
       this.render()
     },
 
+    /* ---------- settings on the watch ---------- */
+    changeLane(d) {
+      const st = this.state, lane = clampLane(this.lane() + d)
+      if (lane === this.lane()) return
+      this.setSetting('lane', lane)
+      if (this.active()) {
+        const t = Math.round((Date.now() - st.t0) / 100) / 10
+        const last = st.lanes[st.lanes.length - 1]
+        if (last && Math.abs(last[0] - t) < 0.05) last[1] = lane; else st.lanes.push([t, lane])
+        this.saveSession(true)
+      }
+      buzz('tick')
+      this.render()
+    },
+    toggleOpt(k) {
+      this.setSetting(k, !this.opt(k))
+      if (k === 'record') { if (this.opt('record')) sensorsStart(); else if (!this.active()) sensorsStop() }
+      this.render()
+    },
+    openPicker() {
+      if (this.active()) { this.state.note = { text: 'End the session to change it', until: Date.now() + 2000 }; this.render(); return }
+      this.show('picker')
+    },
+    pickPreset() { return PRESETS[this.state.pick.i] || PRESETS[0] },
+    pickMove(d) {
+      const p = this.state.pick, n = PRESETS.length
+      p.i = (p.i + d + n) % n
+      p.reps = PRESETS[p.i].reps || p.reps
+      this.render()
+    },
+    pickPace(d) { const p = this.state.pick; p.lapSec = Math.max(40, Math.min(300, p.lapSec + d)); this.render() },
+    pickReps(d) { const p = this.state.pick; if (!this.pickPreset().build) p.reps = Math.max(1, Math.min(40, p.reps + d)); this.render() },
+    pickUse() {
+      const st = this.state
+      const code = encodeWorkout(presetBlocks(this.pickPreset(), st.pick.lapSec, st.pick.reps))
+      safe(() => storage.setItem('workoutCode', code))
+      safe(() => storage.setItem('pick', JSON.stringify(st.pick)))
+      this.applyConfig(loadConfig())
+      buzz('tick')
+      this.show('main')
+    },
+
     /* ---------- session ---------- */
     begin() {
       const st = this.state, now = Date.now()
       st.t0 = now; st.laps = []; st.lapKey = null; st.pts = []; st.lastSec = -1; st.summary = null; st.send = null
+      st.lanes = [[0, this.lane()]]; st.lapDist = 0; st.lapPrev = null; st.lapT0 = 0
       st.held = false; st.heldTotal = 0
       if (this.opt('record')) sensorsStart()
       screenOn(true)
@@ -250,20 +435,21 @@ Page(
 
     finish() {
       const st = this.state
-      if (st.phase === 'idle' || st.phase === 'done') return
+      if (!this.active()) return
       const now = Date.now()
       this.track(now, true)
       this.closeLap((now - st.t0) / 1000)
       const R = st.runner
       st.summary = { reps: R ? R.segs.filter((s, i) => s.type === 'rep' && (i < R.i || R.done)).length : 0, of: totals(st.blocks).reps }
       st.runner = null
+      clearTimeout(st.precise)
       this.setPhase('done')
       screenOn(false)
       sensorsStop()
       safe(() => storage.removeItem('session'))
       safe(() => rmSync({ path: 'session-pts.txt' }))
-      if (this.opt('record') && st.pts.length) {
-        const run = { v: 1, start: st.t0, code: st.code, lane: st.settings.lane || 1, laps: st.laps, pts: st.pts }
+      if (st.pts.length) {
+        const run = { v: 1, start: st.t0, code: st.code, lane: st.lanes.length ? st.lanes[0][1] : this.lane(), lanes: st.lanes, laps: st.laps, pts: st.pts }
         const cum = cumulative(st.pts)
         st.summary.km = (cum[cum.length - 1] || 0) / 1000
         st.summary.time = (now - st.t0) / 1000
@@ -272,7 +458,7 @@ Page(
         this.sendRun()
       }
       buzz('finish')
-      this.render()
+      this.show('main')
     },
 
     /* Send the last run to the phone in chunks. */
@@ -324,7 +510,7 @@ Page(
     },
     track(now, force) {
       const st = this.state
-      if (st.phase === 'idle' || st.phase === 'done') return
+      if (!this.active()) return
       const t = (now - st.t0) / 1000
       const info = this.lapInfo()
       if (info && info.key !== st.lapKey) {
@@ -334,6 +520,7 @@ Page(
         const { key, ...lap } = info
         st.laps.push({ ...lap, t0: Math.round(t * 10) / 10 })
         st.lapKey = key
+        st.lapDist = 0; st.lapPrev = null; st.lapT0 = t
       }
       if (!this.opt('record')) return
       const sec = Math.floor(t)
@@ -343,17 +530,21 @@ Page(
       const moving = info && (info.type === 'rep' || info.type === 'warmup' || info.type === 'cooldown') && !st.held && !(R && R.paused)
       const pos = moving && gpsReady()
       st.pts.push([sec, pos ? fix.lat : null, pos ? fix.lon : null, heartRate()])
+      if (pos) {
+        if (st.lapPrev) st.lapDist += haversine(st.lapPrev, [fix.lat, fix.lon])
+        st.lapPrev = [fix.lat, fix.lon]
+      } else st.lapPrev = null
     },
 
     /* ---------- save / restore (the watch may close the app) ---------- */
     saveSession(force) {
       const st = this.state, now = Date.now()
-      if (st.phase === 'idle' || st.phase === 'done') return
+      if (!this.active()) return
       if (!force && now - st.lastSave < 3000) return
       st.lastSave = now
       safe(() => storage.setItem('session', JSON.stringify({
-        savedAt: now, phase: st.phase, phaseAt: st.phaseAt, t0: st.t0, laps: st.laps, lapKey: st.lapKey,
-        held: st.held, heldAt: st.heldAt, heldTotal: st.heldTotal, lastSec: st.lastSec,
+        savedAt: now, phase: st.phase, phaseAt: st.phaseAt, t0: st.t0, laps: st.laps, lapKey: st.lapKey, lanes: st.lanes,
+        held: st.held, heldAt: st.heldAt, heldTotal: st.heldTotal, lastSec: st.lastSec, lapDist: st.lapDist, lapT0: st.lapT0,
         runner: st.runner ? st.runner.save() : null,
       })))
       if (force || now - st.lastPtsSave > 20000) {
@@ -363,10 +554,13 @@ Page(
     },
     restoreSession() {
       const st = this.state
-      const s = safe(() => JSON.parse(storage.getItem('session', '') || 'null'))
+      const s = readJSON('session', null)
       if (!s) return false
       if (Date.now() - s.savedAt > RESUME_MAX_MS) { safe(() => storage.removeItem('session')); return false }
-      Object.assign(st, { phase: s.phase, phaseAt: s.phaseAt, t0: s.t0, laps: s.laps, lapKey: s.lapKey, held: s.held, heldAt: s.heldAt, heldTotal: s.heldTotal, lastSec: s.lastSec })
+      Object.assign(st, {
+        phase: s.phase, phaseAt: s.phaseAt, t0: s.t0, laps: s.laps, lapKey: s.lapKey, lanes: s.lanes || [], held: s.held, heldAt: s.heldAt,
+        heldTotal: s.heldTotal, lastSec: s.lastSec, lapDist: s.lapDist || 0, lapT0: s.lapT0 || 0, lapPrev: null,
+      })
       const p = readFile('session-pts.txt')
       st.pts = (p && safe(() => unpackRun(p).pts)) || []
       if (s.runner) st.runner = createRunner(st.blocks, st.settings).load(s.runner)
@@ -388,6 +582,14 @@ Page(
       this.track(now)
       this.saveSession()
       this.render()
+      this.scheduleCue()
+    },
+    /* The loop runs every 100 ms; when a cue is due sooner than that, wake up exactly on it. */
+    scheduleCue() {
+      const st = this.state, R = st.runner
+      clearTimeout(st.precise); st.precise = null
+      const dt = st.phase === 'intervals' && R ? R.nextEventIn() : null
+      if (dt != null && dt < 0.11) st.precise = setTimeout(() => this.loop(), Math.max(0, Math.ceil(dt * 1000)))
     },
 
     handle(events) {
@@ -419,16 +621,67 @@ Page(
     },
 
     render() {
-      const st = this.state, W = st.w, R = st.runner
-      if (!W.top) return
+      const st = this.state
+      if (!st.w.top) return
+      if (st.view === 'stats') return this.renderStats()
+      if (st.view === 'settings') return this.renderSettings()
+      if (st.view === 'picker') return this.renderPicker()
+      this.renderMain()
+    },
+
+    renderStats() {
+      const st = this.state, W = st.w, now = Date.now()
+      const hr = heartRate(), pace = livePace()
+      this.setText(W.sTitle, 'HEART RATE · PACE')
+      this.setText(W.sHr, hr ? String(hr) : '--')
+      this.setText(W.sHrUnit, 'bpm')
+      this.setText(W.sPace, pace ? `${fmt(pace * 0.4)} /400` : '--:-- /400')
+      this.setText(W.sPaceKm, pace ? `${fmt(pace)} /km now` : 'pace shows when moving')
+      if (this.active()) {
+        const lapT = (now - st.t0) / 1000 - st.lapT0
+        const avg = st.lapDist > 30 ? ` · ${fmt(lapT / st.lapDist * 400)}/400` : ''
+        this.setText(W.sLap, `Lap ${fmt(lapT)} · ${Math.round(st.lapDist)} m${avg}`)
+      } else this.setText(W.sLap, st.phase === 'done' ? 'Session complete' : 'Not started')
+      this.setText(W.sGps, `${this.opt('record') ? (gpsReady() ? 'GPS ✓' : 'Finding GPS…') : 'Not recording'} · Lane ${this.lane()}`)
+    },
+
+    renderSettings() {
+      const st = this.state, W = st.w, now = Date.now()
+      const note = st.note && now < st.note.until ? st.note.text : null
+      this.setText(W.cTitle, note || 'SETTINGS', note ? C.rest : C.dim)
+      this.setText(W.cLane, `Lane ${this.lane()}`)
+      const d = describe(st.blocks)
+      W.cWorkout.setProperty(prop.TEXT, this.active() ? `${d.shape} (in progress)` : `${d.shape} ›`)
+      W.cWarm.setProperty(prop.TEXT, `Warm-up ${this.opt('warmup') ? 'On' : 'Off'}`)
+      W.cCool.setProperty(prop.TEXT, `Cool-down ${this.opt('cooldown') ? 'On' : 'Off'}`)
+      W.cRec.setProperty(prop.TEXT, `Record GPS + HR: ${this.opt('record') ? 'On' : 'Off'}`)
+      this.setText(W.cHint, 'Swipe for more')
+    },
+
+    renderPicker() {
+      const st = this.state, W = st.w, p = this.pickPreset(), k = st.pick
+      const blocks = presetBlocks(p, k.lapSec, k.reps), t = totals(blocks)
+      this.setText(W.pTitle, `WORKOUT ${st.pick.i + 1}/${PRESETS.length}`)
+      this.setText(W.pName, presetTitle(p, k.reps))
+      this.setText(W.pDetail, p.detail || p.name)
+      this.setText(W.pTotal, `${(t.dist / 1000).toFixed(1)} km · ~${fmt(t.total)}`)
+      this.setText(W.pPace, `${fmt(k.lapSec)} /400`)
+      const single = !p.build
+      for (const w of [W.pRepsM, W.pReps, W.pRepsP]) this.setVis(w, single)
+      if (single) this.setText(W.pReps, `${k.reps} reps`)
+    },
+
+    renderMain() {
+      const st = this.state, R = st.runner
       const now = Date.now(), d = describe(st.blocks)
       const note = st.note && now < st.note.until ? st.note.text : null
       const gps = this.opt('record') ? (gpsReady() ? 'GPS ✓' : 'Finding GPS…') : 'Not recording'
+      const L = `Lane ${this.lane()}`
 
       if (st.phase === 'idle') {
         const shortShape = d.shape.length <= 14
-        this.texts('TRACK PACER', st.error || `Top button to start · ${gps}`, st.error ? C.red : C.pacer,
-          shortShape ? d.shape.replace(' m', '') : '', C.ink, shortShape ? d.pace : d.shape, shortShape ? d.total : `${d.pace} · ${d.total}`)
+        this.texts('TRACK PACER', st.error || note || (!this.opt('record') || gpsReady() ? 'Top button to start' : 'Finding GPS · top to start'), st.error ? C.red : C.pacer,
+          shortShape ? d.shape.replace(' m', '') : '', C.ink, shortShape ? d.pace : d.shape, shortShape ? `${d.total} · ${L}` : `${d.pace} · ${L}`)
         this.setRing(0, C.pacer)
         this.buttons('one', 'START')
         return
@@ -436,48 +689,45 @@ Page(
       if (st.phase === 'done') {
         const s = st.summary || {}
         const send = st.send
-        const sendText = !this.opt('record') ? 'Not recorded' : !send ? '' : send.busy ? `Sending to phone ${send.done}/${send.of}…` : send.ok ? 'On your phone: Zepp › Track Pacer Run' : 'Phone not reached: top button to retry'
+        const sendText = !send ? (s.km == null ? 'Not recorded' : '') : send.busy ? `Sending to phone ${send.done}/${send.of}…` : send.ok ? 'On your phone: Zepp › Track Pacer Run' : 'Phone not reached: top button to retry'
         this.texts('SESSION COMPLETE', sendText, send && !send.ok && !send.busy ? C.rest : C.pacer, 'DONE', C.pacer,
           `${s.reps || 0}/${s.of || 0} reps${s.km != null ? ` · ${s.km.toFixed(2)} km` : ''}`, s.time ? `Total ${fmt(s.time)}` : d.shape)
         this.setRing(1, C.pacer)
         this.buttons('one', send && !send.ok && !send.busy ? 'SEND AGAIN' : 'NEW SESSION')
-        if (send && send.ok) W.start.setProperty(prop.MORE, { click_func: () => this.reset() })
         return
       }
       const since = Math.max(0, (now - st.phaseAt - st.heldTotal - (st.held ? now - st.heldAt : 0)) / 1000)
       if (st.phase === 'warmup' || st.phase === 'cooldown') {
         const wu = st.phase === 'warmup'
-        this.texts(wu ? 'WARM-UP' : 'COOL-DOWN', st.held ? 'PAUSED' : note || (wu ? 'Top: 3-2-1-GO into rep 1' : 'Top button to finish'), st.held ? C.rest : C.pacer,
-          fmt(since), C.ink, wu ? `Next ${d.shape}` : `${d.shape} done`, gps)
+        this.texts(wu ? 'WARM-UP' : 'COOL-DOWN', st.held ? 'PAUSED' : note || (wu ? 'Lap: 3-2-1-GO into rep 1' : 'Lap button to finish'), st.held ? C.rest : C.pacer,
+          fmt(since), C.ink, wu ? `Next ${d.shape}` : `${d.shape} done`, `${gps} · ${L}`)
         this.setRing(wu ? 0 : 1, C.pacer)
         this.buttons('two', st.held ? 'Resume' : 'Pause', wu ? 'Go' : 'Finish')
         return
       }
       if (st.phase === 'cdPrompt') {
-        this.texts('INTERVALS DONE', 'Top button: cool-down', C.rest, 'DONE', C.pacer, d.shape, 'Hold bottom button to finish now')
+        this.texts('INTERVALS DONE', note || 'Lap button: cool-down', C.rest, 'DONE', C.pacer, d.shape, 'Hold top button to finish now')
         this.setRing(1, C.pacer)
         this.buttons('two', 'Finish', 'Cool-down')
-        W.btnL.setProperty(prop.MORE, { click_func: () => this.finish() })
         return
       }
       if (!R) return
-      W.btnL.setProperty(prop.MORE, { click_func: () => this.togglePause() })
       const v = R.view(), rep = v.rep
       const flashing = st.flash && now < st.flash.until
       const top = rep ? `REP ${rep.n}/${rep.of} · ${rep.dist} m` : 'TRACK PACER'
       if (v.type === 'rep') {
         this.texts(top, R.paused ? 'PAUSED' : note || `RUN · ${fmtPace(rep.pace * 0.4)}/400`, R.paused ? C.rest : C.pacer,
           flashing ? st.flash.text : fmt(v.vt), flashing ? C.pacer : C.ink,
-          v.nextMark ? `${v.nextMark.d} m at ${fmt(v.nextMark.t, v.nextMark.t % 1 ? 1 : 0)}` : 'Finish', `Ghost ${Math.floor(v.ghost)} m`)
+          v.nextMark ? `${v.nextMark.d} m at ${fmt(v.nextMark.t, v.nextMark.t % 1 ? 1 : 0)}` : 'Finish', `Ghost ${Math.floor(v.ghost)} m · ${L}`)
         this.setRing(v.progress, C.pacer)
         this.buttons('two', R.paused ? 'Resume' : 'Pause', null)
       } else {
         const waiting = v.waiting
-        const phase = R.paused ? 'PAUSED' : v.type === 'lead' ? 'GET READY' : waiting ? 'READY: top = GO' : note || 'REST · top = GO'
+        const phase = R.paused ? 'PAUSED' : v.type === 'lead' ? 'GET READY' : waiting ? 'READY: lap = GO' : note || 'REST · lap = GO'
         const rem = Math.max(0, Math.ceil(v.remaining - 1e-9))
         this.texts(top, phase, R.paused || waiting ? C.rest : C.ink,
           flashing ? st.flash.text : waiting ? `+${fmt(-v.remaining)}` : fmt(rem), flashing ? C.pacer : C.ink,
-          rep ? `Next ${rep.dist} m @ ${fmtPace(rep.pace * 0.4)}` : '', 'Hold bottom button to end')
+          rep ? `Next ${rep.dist} m @ ${fmtPace(rep.pace * 0.4)}` : '', `${L} · hold top to end`)
         this.setRing(v.progress, C.rest)
         this.buttons('two', R.paused ? 'Resume' : 'Pause', 'Go')
       }
@@ -486,16 +736,18 @@ Page(
       const st = this.state
       st.summary = null; st.send = null
       this.setPhase('idle')
-      st.w.start.setProperty(prop.MORE, { click_func: () => this.next() })
       if (this.opt('record')) sensorsStart()
-      this.render()
+      this.show('main')
     },
 
     onDestroy() {
-      clearInterval(this.state.timer)
+      const st = this.state
+      clearInterval(st.timer)
+      clearTimeout(st.precise)
       this.saveSession(true)
       safe(() => offKey())
-      if (this.state.phase === 'idle' || this.state.phase === 'done') { sensorsStop(); screenOn(false) }
+      safe(() => offGesture())
+      if (!this.active()) { sensorsStop(); screenOn(false) }
       safe(() => vib.stop())
     },
   }),

@@ -235,6 +235,15 @@ export function createRunner(blocks, settings = {}) {
   /* Leave out `ms` of time that has not been ticked yet (a pause noticed only afterwards). */
   R.skipTime = ms => { if (!R.paused) R.last += ms }
   R.current = () => segs[R.i]
+  /* Seconds until the next cue (or the end of this segment); null when nothing is due.
+     Lets a slow UI loop wake up exactly on a cue instead of up to one loop late. */
+  R.nextEventIn = () => {
+    if (!R.running || R.done || R.paused) return null
+    const s = segs[R.i]
+    let t = isWaiting(s) ? Infinity : s.dur
+    for (const ev of s.events) if (!ev.done && ev.t < t) t = ev.t
+    return t === Infinity ? null : Math.max(0, t - R.vt)
+  }
 
   /* Skip the rest / lead-in: start a countdown now, `len` seconds (default countLen);
      no-op if the segment ends sooner anyway. */

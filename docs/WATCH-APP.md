@@ -19,13 +19,33 @@ The workout extension ([WATCH.md](WATCH.md)) stays as the fallback. Use it when 
 
 | Button | Idle | Warm-up / cool-down | Rep | Rest |
 |---|---|---|---|---|
-| **Top** (Next) | Start the session | Warm-up: 3-2-1-GO into rep 1. Cool-down: finish | (gentle tick, nothing else) | Skip: 3-2-1-GO into the next rep |
-| **Bottom** (Pause) | Watch's normal job | Pause / resume the clock | Pause / resume the pacer | Pause / resume |
-| **Hold bottom** | | End the session | End the session | End the session |
+| **Top** (Play / Pause) | Start the session | Pause / resume the clock | Pause / resume the pacer | Pause / resume |
+| **Bottom** (Lap) | Watch's normal job | Warm-up: 3-2-1-GO into rep 1. Cool-down: finish | (gentle tick, nothing else) | Skip: 3-2-1-GO into the next rep |
+| **Hold top** | | End the session | End the session | End the session |
+
+After the last rep the app shows **INTERVALS DONE**. Press the bottom button (Lap) for the cool-down, or hold the top button to finish straight away. On the done screen the top button sends the run again (if the phone wasn't reached) or starts a new session.
 
 The same actions are on the screen as buttons. If a button does something different on your watch, its key name appears briefly at the top of the screen ("Key …: not used"); send that to me and I'll map it.
 
-After the last rep the app shows **INTERVALS DONE**. Press the top button for the cool-down, or hold the bottom button to finish straight away.
+## Pages: swipe up or down
+
+1. **Pacer**: the countdown and ghost.
+2. **Heart rate & pace**: heart rate, live pace per 400 m and per km (from the last ~8 s of GPS), and this lap's time, distance and average pace.
+3. **Settings**:
+   - **Lane − / +** at any time. Each change is saved with its time, so the run page draws each part of the run in the lane you were in. For example: warm-up in lane 8, switch to lane 2 for the reps, back to lane 8 for the cool-down.
+   - **Workout menu** (before you start): 400, 200, 300, 600, 800, 1000, 1200 and 1600 m repeats, Ladder, Pyramid and Cut-down 800s. Use ‹ › to browse and − / + to change the pace per 400 m and the number of reps, then **USE**.
+   - **Warm-up**, **Cool-down** and **Record GPS + HR** switches.
+
+The dots on the right show which page you're on. A sideways swipe goes back to the pacer. During a session a swipe never closes the app; the buttons work from every page.
+
+A workout or lane chosen on the watch stays until you change it again on the watch, or change that setting in the Zepp app.
+
+## Cue timing
+
+- **Countdowns and marks:** the countdown buzzes at exactly 5, 4, 3, 2 and 1 s before each 100 m mark, then the mark itself. For a 400 at 2:00 that is 0:25–0:29 → 100 m at 0:30, and so on to the finish at 2:00. Odd paces work the same way, for example 1:58 gives marks at 29.5, 59.0, 88.5 and 118.0 s.
+- **The app loop and buzz timing:** the screen updates every 100 ms. Just before each cue the app wakes on the exact due time, so a buzz isn't up to 100 ms late. In the simulator every buzz is within 10 ms of its due time.
+- **Vibration motor:** it adds its own small delay on top of this.
+- **Starting a rep from a rest:** the bottom button gives 3-2-1-GO one second apart. The 100 m cues of the rep then count from GO.
 
 ## Recording
 
@@ -39,7 +59,7 @@ After the last rep the app shows **INTERVALS DONE**. Press the top button for th
 1. When you finish, the watch sends the run to the phone. The done screen says "On your phone". If the phone was out of reach, it says "Phone not reached": press the top button (SEND AGAIN) with the phone nearby.
 2. On the phone: **Zepp app › Profile › Amazfit Balance › App settings › Track Pacer Run › Your runs**. Tap the run. It opens <https://jacklim112.github.io/trackintervals/run.html> with the run in the link.
 3. The page shows each rep's time against its target, the GPS distance, your pace per 400 m and heart rate, and the trace on the track.
-4. **Lane:** pick the lane you ran in (1–8). The page fits the standard 400 m track shape to your GPS points and moves them onto that lane's line, as Track Run does. A 400 in lane 2 then measures 407 m and in lane 8 453 m (the standard staggers). Turn off *Snap to lane* to see and download the raw GPS.
+4. **Lane:** by default each part is drawn in the lane set on the watch at the time (**As set: 8→2→8**). Or pick one lane (1–8) for the whole run. The page fits the standard 400 m track shape to your GPS points and moves them onto the lane's line, as Track Run does. A 400 in lane 2 then measures 407 m and in lane 8 453 m (the standard staggers). Turn off *Snap to lane* to see and download the raw GPS.
 5. **Download .tcx**, then on <https://www.strava.com/upload/select> choose the file. On a phone, use the Strava website in the browser; the Strava app has no file upload. Each rep and rest becomes a Strava lap.
 
 The run is packed into the link itself (about 4 KB for a short session and up to about 40 KB for 45 minutes), so nothing is uploaded anywhere until you upload the `.tcx` to Strava. The phone keeps your last 5 runs.
@@ -50,7 +70,7 @@ The run is packed into the link itself (about 4 KB for a short session and up to
 - **Cues:** buzz every 100/200/400 m; a 5 s or 3 s countdown; after a rest, auto-start or tap to start.
 - **Warm-up first / Cool-down after:** On by default. With warm-up off, the top button starts a get-ready countdown (10/20/30 s) into rep 1.
 - **Record GPS + heart rate:** On by default.
-- **Lane:** your usual lane. You can change it on the run page.
+- **Starting lane:** your usual lane. Change it on the watch any time, or on the run page.
 
 ## Install (phone only, as for the extension)
 

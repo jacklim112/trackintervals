@@ -4,7 +4,8 @@
  * the web app (unpacking + .tcx) and the tests.
  *
  * Run object:
- *   { v: 1, start: epoch ms, code: 'workout code', laps: [Lap], pts: [Point] }
+ *   { v: 1, start: epoch ms, code: 'workout code', lane?, lanes?: [[t s, lane]], laps: [Lap], pts: [Point] }
+ *   lanes = the lane chosen on the watch from time t on (changed during the session).
  *   Lap   = { type: 'warmup'|'lead'|'rep'|'rest'|'cooldown', t0: s, t1: s, n?, of?, dist?, pace? }
  *           (t0/t1 seconds since start; dist m and pace s/km are the targets of a rep)
  *   Point = [t s since start (integer), lat|null, lon|null, hr (0 = none)]
@@ -238,10 +239,18 @@ export function fitTrack(run) {
   return { ...top.f, r, rms: Math.sqrt(top.cost), n: xy.length, proj }
 }
 
-/* New run with points near the track moved onto the lane's running line. */
-export function snapToTrack(run, lane = 1, fit = fitTrack(run)) {
+/* Lane at time t: from the watch's lane changes, else the run's lane, else 1. */
+export function laneAt(run, t) {
+  let lane = run.lane || 1
+  for (const [t0, l] of run.lanes || []) if (t0 <= t) lane = l
+  return lane
+}
+
+/* New run with points near the track moved onto the lane's running line.
+   lane = a number for every point, or null to follow the lanes set on the watch. */
+export function snapToTrack(run, lane = null, fit = fitTrack(run)) {
   if (!fit) return { ...run, snapped: null }
-  const rl = laneRadius(lane), h = TRACK.straight / 2
+  const h = TRACK.straight / 2
   const c = Math.cos(fit.th), s = Math.sin(fit.th)
   let moved = 0
   const pts = run.pts.map(p => {
@@ -249,6 +258,7 @@ export function snapToTrack(run, lane = 1, fit = fitTrack(run)) {
     const q = fit.proj.toXY([p[1], p[2]])
     const { u, v, rho } = trackFrame(q, fit)
     if (Math.abs(rho - fit.r) > 15) return p // off the track (e.g. a jog outside): keep as recorded
+    const rl = laneRadius(lane != null ? lane : laneAt(run, p[0]))
     let su, sv
     if (Math.abs(u) <= h) { su = u; sv = Math.sign(v || 1) * rl }
     else { const eu = Math.sign(u) * h, a = Math.atan2(v, u - eu); su = eu + rl * Math.cos(a); sv = rl * Math.sin(a) }
@@ -256,5 +266,5 @@ export function snapToTrack(run, lane = 1, fit = fitTrack(run)) {
     moved++
     return [p[0], Math.round(lat * 1e6) / 1e6, Math.round(lon * 1e6) / 1e6, p[3]]
   })
-  return { ...run, pts, lane, snapped: { lane, moved, rms: fit.rms } }
+  return { ...run, pts, snapped: { lane: lane != null ? lane : 'watch', moved, rms: fit.rms } }
 }

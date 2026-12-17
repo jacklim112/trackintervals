@@ -58,7 +58,7 @@ AppSettingsPage({
         note('Copy the code from "Workout code for the watch" in the Track Pacer phone app. Pace is per 400 m (add /km for per km). r = rest, | = rest before the next block.'),
       ]),
       View({ style: card }, [
-        h('Or pick a preset (2:00 per 400 m)'),
+        h('Or pick a preset (2:00 per 400 m; also on the watch: swipe to Settings › workout)'),
         Select({
           title: 'Preset',
           options: PRESETS.map(([name, blocks]) => ({ name, value: encodeWorkout(blocks) })),
@@ -78,20 +78,20 @@ AppSettingsPage({
       View({ style: card }, [
         h('Recording'),
         Select({ title: 'Record GPS + heart rate', options: [{ name: 'On', value: 'on' }, { name: 'Off', value: 'off' }], value: st.record === false ? 'off' : 'on', onChange: v => this.setSetting('record', v === 'on') }),
-        Select({ title: 'Lane', options: [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ name: `Lane ${n}`, value: String(n) })), value: String(st.lane), onChange: v => this.setSetting('lane', +v) }),
-        note('Rests record heart rate only, so standing still adds no distance. The lane is used to draw your run on the track line, as the watch\'s Track Run does; you can change it again when you open the run.'),
+        Select({ title: 'Starting lane', options: [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ name: `Lane ${n}`, value: String(n) })), value: String(st.lane), onChange: v => this.setSetting('lane', +v) }),
+        note('Rests record heart rate only, so standing still adds no distance. The lane is used to draw your run on the track line, as the watch\'s Track Run does. Change it on the watch at any time (swipe to Settings); each part of the run is drawn in the lane you set.'),
       ]),
       View({ style: card }, [
         h('Your runs'),
         ...(runs.length ? runs.map(r => View({ style: { padding: '8px 0', borderBottom: '1px solid #eee' } }, [
-          Link({ source: `${SITE}#lane=${st.lane}&r=${r.packed}` }, [
+          Link({ source: `${SITE}#r=${r.packed}` }, [
             Text({ bold: true, style: { fontSize: '15px', color: '#0a7d6c' } }, `${when(r.start)} · ${r.code || 'run'} ›`),
           ]),
         ])) : [note('No runs yet. Finish a session with Record on and it appears here (keep the phone near the watch).')]),
         note('Opens the run in your browser: laps vs targets, the track trace in your lane, and a .tcx file to upload at strava.com/upload.'),
       ]),
-      note('Watch buttons: top = Next (start, warm-up → 3-2-1-GO into rep 1, skip a rest, cool-down, finish), bottom = Pause / Resume. Hold the bottom button to end the session.'),
-      note('Changes reach the watch the next time Track Pacer Run opens with the phone connected. The watch keeps the last workout, so it also works without the phone.'),
+      note('Watch buttons: top = Play / Pause (start; hold to end the session), bottom = Lap (warm-up → 3-2-1-GO into rep 1, skip a rest, cool-down, finish). Swipe up or down for heart rate & pace, and for settings: lane, workout menu, warm-up, cool-down, recording.'),
+      note('Changes reach the watch the next time Track Pacer Run opens with the phone connected. A workout or lane chosen on the watch is kept until you change it here again.'),
     ])
   },
 })

@@ -6,7 +6,7 @@ export const sim = { now: 0, workoutStartedAt: null, workoutPausedAt: null, paus
   gps: null, geoCbs: [], hr: 0, keyCb: null, files: new Map(), screen: {}, settings: new Map(), sideCalls: [] }
 
 /* @zos/ui */
-export const widget = { FILL_RECT: 'FILL_RECT', ARC: 'ARC', TEXT: 'TEXT', BUTTON: 'BUTTON' }
+export const widget = { FILL_RECT: 'FILL_RECT', ARC: 'ARC', TEXT: 'TEXT', BUTTON: 'BUTTON', CIRCLE: 'CIRCLE' }
 export const prop = { MORE: 'MORE', VISIBLE: 'VISIBLE', TEXT: 'TEXT' }
 export const align = { CENTER_H: 1, CENTER_V: 2, LEFT: 3 }
 export const text_style = { ELLIPSIS: 1, NONE: 2, WRAP: 3 }
@@ -51,6 +51,9 @@ export const KEY_UP = 'UP', KEY_DOWN = 'DOWN', KEY_SELECT = 'SELECT', KEY_HOME =
 export const KEY_EVENT_CLICK = 'click', KEY_EVENT_LONG_PRESS = 'long', KEY_EVENT_DOUBLE_CLICK = 'double'
 export function onKey({ callback }) { sim.keyCb = callback }
 export function offKey() { sim.keyCb = null }
+export const GESTURE_UP = 'up', GESTURE_DOWN = 'down', GESTURE_LEFT = 'left', GESTURE_RIGHT = 'right'
+export function onGesture({ callback }) { sim.gestureCb = callback }
+export function offGesture() { sim.gestureCb = null }
 
 /* @zos/display */
 export function setPageBrightTime({ brightTime }) { sim.screen.bright = brightTime }

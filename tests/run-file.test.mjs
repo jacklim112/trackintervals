@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { packRun, unpackRun, runToTCX, lapStats, haversine, bytesToB64, b64ToBytes, fitTrack, snapToTrack, laneLap, laneRadius } from '../core/run-file.js'
+import { packRun, unpackRun, runToTCX, lapStats, haversine, bytesToB64, b64ToBytes, fitTrack, snapToTrack, laneLap, laneRadius, laneAt } from '../core/run-file.js'
 
 // A lap of a 400 m track near a real stadium, sampled at 1 Hz, 2:00 per lap.
 const C = [1.3048, 103.7732], STR = 84.39, R = (400 - 2 * STR) / (2 * Math.PI)
@@ -162,4 +162,22 @@ test('short reps (6 x 200) still fit; no track (straight line) gives no fit', ()
   const line = { laps: [{ type: 'rep', t0: 0, t1: 100 }], pts: Array.from({ length: 100 }, (_, t) => [t, ...toLatLon(t * 4, 0), 0]) }
   assert.equal(fitTrack(line), null)
   assert.equal(snapToTrack(line, 2).snapped, null)
+})
+
+test('lanes changed on the watch: each part snaps to the lane set at the time', () => {
+  const { run } = noisyLaneRun({ lane: 2, reps: 4 })
+  // set lane 8 for the first two reps (the trace is lane 2, but snapping follows the setting)
+  const t2 = run.laps.find(l => l.type === 'rep' && l.n === 3).t0
+  run.lanes = [[0, 8], [t2, 2]]
+  assert.equal(laneAt(run, 5), 8)
+  assert.equal(laneAt(run, t2), 2)
+  const s = snapToTrack(run)
+  assert.equal(s.snapped.lane, 'watch')
+  const reps = lapStats(s).filter(l => l.type === 'rep')
+  // a lap of lane 8 run in 120 s: 453 m; lane 2: 407 m (each ±3 m for GPS drift)
+  assert.ok(Math.abs(reps[0].gpsDist - laneLap(8) * 119 / 120) < 4, `rep 1 ${reps[0].gpsDist}`)
+  assert.ok(Math.abs(reps[3].gpsDist - laneLap(2) * 119 / 120) < 3, `rep 4 ${reps[3].gpsDist}`)
+  // without a lane list, the run's lane (or 1) is used
+  assert.equal(laneAt({ lane: 5 }, 100), 5)
+  assert.equal(laneAt({}, 100), 1)
 })
