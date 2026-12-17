@@ -1,29 +1,27 @@
 /* Settings page shown in the Zepp phone app (Profile > your watch > App settings > Track Pacer Run).
-   Pick a preset or paste a workout code; open recorded runs on the Track Pacer website
-   (lane-snapped track trace, .tcx for strava.com/upload). */
-import { decodeWorkout, encodeWorkout, totals, fmt, restFor } from '../shared/pacer-core'
+   Choose the workout, cues and switches, and open recorded runs on the Track Pacer website
+   (lane-snapped track trace, .tcx for strava.com/upload).
+   Built from buttons and toggles: the Zepp app's Select fields show no value until opened. */
+import { decodeWorkout, encodeWorkout, totals, fmt } from '../shared/pacer-core'
+import { PRESETS, presetBlocks, presetTitle } from '../shared/presets'
 
-const lap = s => s / 0.4 // per-400 m seconds -> per-km seconds
-const b = (reps, dist, lapSec = 120) => ({ reps, dist, pace: lap(lapSec), rest: restFor(dist), restAfter: restFor(dist) })
-const PRESETS = [
-  ['12 × 400 m', [b(12, 400)]],
-  ['6 × 800 m', [b(6, 800)]],
-  ['4 × 1200 m', [b(4, 1200)]],
-  ['Ladder 400-800-1200-1200-800-400', [b(1, 400), b(1, 800), b(2, 1200), b(1, 800), b(1, 400)]],
-  ['Cut-down 800s', [b(2, 800, 120), b(2, 800, 118), b(2, 800, 116)]],
-  ['Sprint 6 × 200 m', [b(6, 200)]],
-]
 const DEFAULT_CODE = '12x400@2:00r1:00'
 const DEFAULTS = { cueEvery: 100, countLen: 5, restMode: 'auto', leadIn: 10, lane: 1 }
 const SITE = 'https://jacklim112.github.io/trackintervals/run.html'
-const when = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` }
+const pad = n => String(n).padStart(2, '0')
+const when = ms => { const d = new Date(ms); return `${d.toDateString().slice(0, 10)} · ${pad(d.getHours())}:${pad(d.getMinutes())}` }
+
+/* Colours of the Track Pacer web app (light theme). */
+const K = { bg: '#E9EEF2', card: '#FFFFFF', soft: '#F3F6F8', ink: '#0F1D28', dim: '#4F6475', line: '#C6D1DA', teal: '#008F7C', dark: '#0A1520', mint: '#3BE3C4' }
 
 AppSettingsPage({
-  state: { props: null, error: '' },
+  state: { props: null },
   get(k, d) { return this.state.props.settingsStorage.getItem(k) || d },
   put(k, v) { this.state.props.settingsStorage.setItem(k, v) },
-  settings() { try { return { ...DEFAULTS, ...JSON.parse(this.get('settings', '{}')) } } catch (e) { return { ...DEFAULTS } } },
-  setSetting(k, v) { this.put('settings', JSON.stringify({ ...this.settings(), [k]: v })) },
+  stored() { try { return JSON.parse(this.get('settings', '{}')) || {} } catch (e) { return {} } },
+  settings() { return { ...DEFAULTS, ...this.stored() } },
+  // only the keys you change here are stored, so the watch keeps its own choices for the rest
+  setSetting(k, v) { this.put('settings', JSON.stringify({ ...this.stored(), [k]: v })) },
 
   build(props) {
     this.state.props = props
@@ -31,67 +29,105 @@ AppSettingsPage({
     const st = this.settings()
     let runs = []
     try { runs = JSON.parse(this.get('runs', '[]')) } catch (e) {}
-    let summary = ''
-    try {
-      const t = totals(decodeWorkout(code), st)
-      summary = `${t.reps} reps · ${(t.dist / 1000).toFixed(2)} km · about ${fmt(t.total)} with rest`
-    } catch (e) { summary = e.message }
+    let blocks = null, t = null
+    try { blocks = decodeWorkout(code); t = totals(blocks, st) } catch (e) {}
+    const lapSec = blocks && blocks.every(b => b.pace === blocks[0].pace) ? Math.round(blocks[0].pace * 0.4) : null
 
-    const card = { padding: '12px 16px', marginBottom: '12px', background: 'white', borderRadius: '10px' }
-    const h = t => Text({ bold: true, style: { fontSize: '16px', marginBottom: '6px' } }, t)
-    const note = t => Text({ paragraph: true, style: { fontSize: '13px', color: '#666' } }, t)
+    /* ---- building blocks ---- */
+    const card = (children, extra = {}) => View({ style: { background: K.card, borderRadius: '14px', padding: '16px', marginBottom: '14px', boxShadow: '0 1px 2px rgba(15,29,40,.06)', ...extra } }, children)
+    const h = text => View({ style: { marginBottom: '10px' } }, [Text({ bold: true, style: { fontSize: '17px', color: K.ink } }, text)])
+    const label = text => View({ style: { marginTop: '12px', marginBottom: '6px' } }, [Text({ style: { fontSize: '12px', color: K.dim, letterSpacing: '1px' } }, text.toUpperCase())])
+    const note = text => View({ style: { marginTop: '10px' } }, [Text({ paragraph: true, style: { fontSize: '13px', color: K.dim, lineHeight: '1.45' } }, text)])
+    const chip = (text, on, onClick, extra = {}) => Button({
+      label: text, onClick,
+      style: {
+        background: on ? K.teal : K.soft, color: on ? '#FFFFFF' : K.ink, border: 'none', borderRadius: '10px',
+        fontSize: '15px', fontWeight: '600', height: '40px', minWidth: '48px', padding: '0 12px', margin: '0 6px 6px 0', ...extra,
+      },
+    })
+    const row = children => View({ style: { display: 'flex', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' } }, children)
+    const segment = (title, key, options) => [label(title), row(options.map(([name, value]) => chip(name, st[key] === value, () => this.setSetting(key, value))))]
+    const toggle = (text, key) => View({ style: { padding: '4px 0', borderBottom: `1px solid ${K.soft}` } }, [
+      Toggle({ label: text, value: st[key] !== false, onChange: v => this.setSetting(key, !!v) }),
+    ])
+    const setPace = d => {
+      if (!blocks || lapSec == null) return
+      const s = Math.max(40, Math.min(300, lapSec + d))
+      this.put('workoutCode', encodeWorkout(blocks.map(b => ({ ...b, pace: s / 0.4 }))))
+    }
 
-    return View({ style: { padding: '12px', background: '#EEF2F5' } }, [
-      View({ style: card }, [
-        h('Workout on your watch'),
-        Text({ paragraph: true, style: { fontSize: '15px', fontFamily: 'monospace', margin: '6px 0' } }, code),
-        note(summary),
+    return View({ style: { padding: '14px 12px 28px', background: K.bg, minHeight: '100vh', fontFamily: 'system-ui, sans-serif' } }, [
+      // the current workout, as on the watch
+      View({ style: { background: K.dark, borderRadius: '16px', padding: '18px 18px 16px', marginBottom: '14px' } }, [
+        Text({ style: { fontSize: '12px', color: '#93A7B6', letterSpacing: '1px' } }, 'WORKOUT ON YOUR WATCH'),
+        View({ style: { margin: '6px 0 4px' } }, [Text({ bold: true, style: { fontSize: '26px', color: '#E7EEF3', fontFamily: 'monospace' } }, code)]),
+        Text({ style: { fontSize: '14px', color: K.mint } }, t ? `${t.reps} reps · ${(t.dist / 1000).toFixed(2)} km · about ${fmt(t.total)} with rest` : 'This code has an error'),
+        lapSec != null
+          ? View({ style: { display: 'flex', flexDirection: 'row', alignItems: 'center', marginTop: '14px' } }, [
+            chip('−1 s', false, () => setPace(-1), { background: '#183044', color: '#E7EEF3', margin: '0' }),
+            View({ style: { flex: '1', textAlign: 'center' } }, [Text({ bold: true, style: { fontSize: '18px', color: '#E7EEF3' } }, `${fmt(lapSec)} per 400 m`)]),
+            chip('+1 s', false, () => setPace(1), { background: '#183044', color: '#E7EEF3', margin: '0' }),
+          ])
+          : Text({ style: { fontSize: '13px', color: '#93A7B6' } }, 'Mixed paces'),
+      ]),
+
+      card([
+        h('Choose a session'),
+        row(PRESETS.map(p => {
+          const pcode = encodeWorkout(presetBlocks(p, lapSec || 120))
+          return chip(p.build ? p.name : presetTitle(p), pcode === code, () => this.put('workoutCode', pcode))
+        })),
+        note(`Uses the pace above (${fmt(lapSec || 120)} per 400 m). Rests: 1:00 after reps under 800 m, 2:00 from 800 m. The same menu is on the watch: swipe to Settings and tap the workout.`),
+        label('Or paste a workout code'),
         TextInput({
-          label: 'Paste a workout code',
           placeholder: 'e.g. 12x400@2:00r1:00',
           value: '',
-          onChange: val => {
-            try { const blocks = decodeWorkout(val); this.put('workoutCode', encodeWorkout(blocks)) }
-            catch (e) { this.put('lastError', e.message) }
-          },
+          onChange: val => { try { this.put('workoutCode', encodeWorkout(decodeWorkout(val))) } catch (e) {} },
         }),
-        note('Copy the code from "Workout code for the watch" in the Track Pacer phone app. Pace is per 400 m (add /km for per km). r = rest, | = rest before the next block.'),
+        note('From the Track Pacer web app: "Workout code for the watch". Pace is per 400 m (add /km for per km); r = rest between reps, | = rest before the next block.'),
       ]),
-      View({ style: card }, [
-        h('Or pick a preset (2:00 per 400 m; also on the watch: swipe to Settings › workout)'),
-        Select({
-          title: 'Preset',
-          options: PRESETS.map(([name, blocks]) => ({ name, value: encodeWorkout(blocks) })),
-          value: '',
-          onChange: val => { if (val) this.put('workoutCode', String(val)) },
-        }),
+
+      card([
+        h('Cues'),
+        ...segment('Buzz into every', 'cueEvery', [['100 m', 100], ['200 m', 200], ['400 m', 400]]),
+        ...segment('Countdown', 'countLen', [['5-4-3-2-1', 5], ['3-2-1', 3]]),
+        ...segment('After a rest', 'restMode', [['Start the rep', 'auto'], ['Wait for Lap', 'manual']]),
+        ...segment('Get-ready time (when warm-up is off)', 'leadIn', [['10 s', 10], ['20 s', 20], ['30 s', 30]]),
       ]),
-      View({ style: card }, [
-        h('Cues and phases'),
-        Select({ title: 'Buzz into every', options: [{ name: '100 m', value: '100' }, { name: '200 m', value: '200' }, { name: '400 m', value: '400' }], value: String(st.cueEvery), onChange: v => this.setSetting('cueEvery', +v) }),
-        Select({ title: 'Countdown', options: [{ name: '5 s', value: '5' }, { name: '3 s', value: '3' }], value: String(st.countLen), onChange: v => this.setSetting('countLen', +v) }),
-        Select({ title: 'After rest', options: [{ name: 'Auto-start', value: 'auto' }, { name: 'Tap to start', value: 'manual' }], value: st.restMode, onChange: v => this.setSetting('restMode', v) }),
-        Select({ title: 'Warm-up first', options: [{ name: 'On', value: 'on' }, { name: 'Off', value: 'off' }], value: st.warmup === false ? 'off' : 'on', onChange: v => this.setSetting('warmup', v === 'on') }),
-        Select({ title: 'Cool-down after', options: [{ name: 'On', value: 'on' }, { name: 'Off', value: 'off' }], value: st.cooldown === false ? 'off' : 'on', onChange: v => this.setSetting('cooldown', v === 'on') }),
-        Select({ title: 'Get-ready time (no warm-up)', options: [{ name: '10 s', value: '10' }, { name: '20 s', value: '20' }, { name: '30 s', value: '30' }], value: String(st.leadIn), onChange: v => this.setSetting('leadIn', +v) }),
+
+      card([
+        h('Session and recording'),
+        toggle('Warm-up first (Lap button starts rep 1)', 'warmup'),
+        toggle('Cool-down after the last rep', 'cooldown'),
+        toggle('Record GPS + heart rate', 'record'),
+        label('Starting lane'),
+        row([1, 2, 3, 4, 5, 6, 7, 8].map(n => chip(String(n), st.lane === n, () => this.setSetting('lane', n), { minWidth: '36px', padding: '0', margin: '0 4px 6px 0' }))),
+        note('Change the lane on the watch at any time (swipe to Settings). Each part of the run is drawn in the lane set at the time, like the watch\'s Track Run.'),
       ]),
-      View({ style: card }, [
-        h('Recording'),
-        Select({ title: 'Record GPS + heart rate', options: [{ name: 'On', value: 'on' }, { name: 'Off', value: 'off' }], value: st.record === false ? 'off' : 'on', onChange: v => this.setSetting('record', v === 'on') }),
-        Select({ title: 'Starting lane', options: [1, 2, 3, 4, 5, 6, 7, 8].map(n => ({ name: `Lane ${n}`, value: String(n) })), value: String(st.lane), onChange: v => this.setSetting('lane', +v) }),
-        note('Rests record heart rate only, so standing still adds no distance. The lane is used to draw your run on the track line, as the watch\'s Track Run does. Change it on the watch at any time (swipe to Settings); each part of the run is drawn in the lane you set.'),
-      ]),
-      View({ style: card }, [
+
+      card([
         h('Your runs'),
-        ...(runs.length ? runs.map(r => View({ style: { padding: '8px 0', borderBottom: '1px solid #eee' } }, [
-          Link({ source: `${SITE}#r=${r.packed}` }, [
-            Text({ bold: true, style: { fontSize: '15px', color: '#0a7d6c' } }, `${when(r.start)} · ${r.code || 'run'} ›`),
-          ]),
-        ])) : [note('No runs yet. Finish a session with Record on and it appears here (keep the phone near the watch).')]),
-        note('Opens the run in your browser: laps vs targets, the track trace in your lane, and a .tcx file to upload at strava.com/upload.'),
+        ...(runs.length
+          ? runs.map(r => Link({ source: `${SITE}#r=${r.packed}` }, [
+            View({ style: { display: 'flex', flexDirection: 'row', alignItems: 'center', padding: '12px 0', borderBottom: `1px solid ${K.soft}` } }, [
+              View({ style: { flex: '1' } }, [
+                Text({ bold: true, style: { fontSize: '15px', color: K.ink } }, when(r.start)),
+                View({}, [Text({ style: { fontSize: '13px', color: K.dim, fontFamily: 'monospace' } }, r.code || 'run')]),
+              ]),
+              Text({ bold: true, style: { fontSize: '15px', color: K.teal } }, 'Open ›'),
+            ]),
+          ]))
+          : [note('No runs yet. Finish a session with recording on and keep the phone near the watch; it appears here.')]),
+        note('Opens in your browser: laps against targets, the trace on your lanes, and a .tcx file for strava.com/upload.'),
       ]),
-      note('Watch buttons: top = Play / Pause (start; hold to end the session), bottom = Lap (warm-up → 3-2-1-GO into rep 1, skip a rest, cool-down, finish). Swipe up or down for heart rate & pace, and for settings: lane, workout menu, warm-up, cool-down, recording.'),
-      note('Changes reach the watch the next time Track Pacer Run opens with the phone connected. A workout or lane chosen on the watch is kept until you change it here again.'),
+
+      card([
+        h('On the watch'),
+        note('Top button: start, pause and resume. Hold it to end the session.'),
+        note('Bottom button (Lap): warm-up → 3-2-1-GO into rep 1, skip a rest, then cool-down, then finish.'),
+        note('Swipe up or down: heart rate & live pace, and settings (lane, workout, warm-up, cool-down, recording).'),
+        note('Changes here reach the watch the next time Track Pacer Run opens with the phone connected. A workout or lane chosen on the watch is kept until you change that setting here.'),
+      ], { marginBottom: '0' }),
     ])
   },
 })
