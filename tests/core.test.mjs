@@ -161,3 +161,18 @@ test('runner: a rest that is not held runs into the rep as before', () => {
   R.tick(10_000 + 120_000 + 60_100)
   assert.equal(R.current().type, 'rep')
 })
+
+test('runner: save and load carries on the session, including a skipped rest', () => {
+  const A = createRunner([blk(3, 400)], st)
+  A.start(0)
+  A.tick(10_000 + 120_000 + 10_000) // 10 s into rest 1
+  A.goNow(140_000, 3)
+  A.tick(141_000)
+  const snap = JSON.parse(JSON.stringify(A.save()))
+  const B = createRunner([blk(3, 400)], st).load(snap)
+  const ev = []
+  for (let t = 141_000; t <= 145_000; t += 100) ev.push(...B.tick(t))
+  assert.deepEqual(ev.map(e => e.kind), ['count', 'go']) // 3 at 140 s and 2 at 141 s already done
+  assert.equal(B.current().type, 'rep')
+  assert.equal(B.view().rep.n, 2)
+})

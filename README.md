@@ -8,13 +8,15 @@ Example, 400 m at 2:00 (5:00/km): the countdown starts at 0:25 to hit 100 m at 0
 |---|---|---|
 | **A. Web app** | [`app/track-pacer.html`](app/track-pacer.html): plan, run and review a session in any browser | Done |
 | **B. Phone app** | The web app as an installable app (PWA) that works offline, controlled by your watch or headphone media buttons | Done, see [docs/PWA.md](docs/PWA.md) |
-| **C. Strava** | Upload the session (laps, target paces) to Strava | Planned, see [docs/ROADMAP.md](docs/ROADMAP.md) |
-| **D. Amazfit watch** | Zepp OS workout extension for the Amazfit Balance: buzzes the cues on your wrist inside the watch's own Outdoor Run | Code done, needs a test on a real watch, see [docs/WATCH.md](docs/WATCH.md) |
+| **C. Strava** | A `.tcx` file (laps, heart rate, GPS snapped to your lane) to upload at strava.com/upload. Automatic upload needs a paid Strava API subscription, so it's manual | Done via the watch app, see [docs/WATCH-APP.md](docs/WATCH-APP.md) |
+| **D. Amazfit watch** | Zepp OS workout extension for the Amazfit Balance: buzzes the cues on your wrist inside the watch's own Track Run or Outdoor Run | In use (0.3.1), see [docs/WATCH.md](docs/WATCH.md) |
+| **E. Watch app** | Standalone Zepp OS app: cues, button control, records GPS and heart rate for the `.tcx` | Built and tested in simulation; needs its own App ID to install, see [docs/WATCH-APP.md](docs/WATCH-APP.md) |
 
 ## Use it
 
 - **Phone:** open <https://jacklim112.github.io/trackintervals/> in Chrome or Firefox, then choose *Install app*. The voice needs a real browser: in-app browsers (for example inside the Claude app) have no speech.
-- **Watch:** see [docs/WATCH.md](docs/WATCH.md).
+- **Watch:** the extension inside a native workout ([docs/WATCH.md](docs/WATCH.md)), or the standalone app ([docs/WATCH-APP.md](docs/WATCH-APP.md)).
+- **A recorded run:** opens at <https://jacklim112.github.io/trackintervals/run.html> from the Zepp app's Track Pacer Run settings.
 
 ## Entering a session
 
@@ -37,7 +39,7 @@ npm ci
 ```
 
 ```bash
-npm test                # timing engine and the watch extension on a simulated clock
+npm test                # timing engine, run files and track fit, the watch extension and app on a simulated clock
 ```
 
 ```bash

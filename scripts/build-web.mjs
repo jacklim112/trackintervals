@@ -11,12 +11,16 @@ import { readFileSync, writeFileSync, mkdirSync, cpSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildSync } from 'esbuild'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = join(root, 'dist')
 const app = readFileSync(join(root, 'app/track-pacer.html'), 'utf8')
 const pwa = readFileSync(join(root, 'web/pwa.js'), 'utf8')
-const build = createHash('sha256').update(app + pwa + readFileSync(join(root, 'web/sw.js'))).digest('hex').slice(0, 10)
+// run.html (a recorded watch run: laps, lane-snapped trace, .tcx) with core/run-file.js inlined
+const runFile = buildSync({ entryPoints: [join(root, 'core/run-file.js')], bundle: true, format: 'iife', globalName: 'RunFile', write: false, target: 'es2019' }).outputFiles[0].text
+const runPage = readFileSync(join(root, 'web/run.html'), 'utf8').replace('/*__RUNFILE__*/', () => runFile)
+const build = createHash('sha256').update(app + pwa + runPage + readFileSync(join(root, 'web/sw.js'))).digest('hex').slice(0, 10)
 
 // The same small reset the artifact viewer provides, so the page looks identical.
 const head = `<!doctype html>
@@ -43,6 +47,7 @@ rmSync(out, { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
 writeFileSync(join(out, 'index.html'), `${head}${app}\n<script src="pwa.js?v=${build}"></script>\n</body>\n</html>\n`)
 writeFileSync(join(out, 'pwa.js'), pwa)
+writeFileSync(join(out, 'run.html'), runPage)
 writeFileSync(join(out, 'sw.js'), readFileSync(join(root, 'web/sw.js'), 'utf8').replace('__BUILD__', build))
 cpSync(join(root, 'web/manifest.webmanifest'), join(out, 'manifest.webmanifest'))
 cpSync(join(root, 'web/icons'), join(out, 'icons'), { recursive: true })

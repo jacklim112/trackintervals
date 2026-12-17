@@ -2,12 +2,13 @@
   "name": "trackintervals",
   "private": true,
   "type": "module",
-  "description": "Track Pacer: ghost pacer and 5-4-3-2-1 cues for 400 m track intervals (web app, installable PWA and Zepp OS watch extension)",
+  "description": "Track Pacer: ghost pacer and 5-4-3-2-1 cues for 400 m track intervals (web app, installable PWA, Zepp OS watch extension and standalone watch app)",
   "scripts": {
-    "test": "node --test tests/core.test.mjs tests/watch-sim.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/watch-sim.test.mjs tests/run-file.test.mjs tests/watch-app.test.mjs",
     "test:parity": "node tests/parity.test.mjs",
     "build:web": "node scripts/build-web.mjs",
-    "build:watch": "node scripts/sync-core.mjs && cd watch/track-pacer-ext && npx zeus build"
+    "build:watch": "node scripts/sync-core.mjs && cd watch/track-pacer-ext && npx zeus build",
+    "build:watch-app": "node scripts/sync-core.mjs && cd watch/track-pacer-app && npx zeus build"
   },
   "devDependencies": {
     "esbuild": "^0.24.2"

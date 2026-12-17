@@ -1,0 +1,260 @@
+/*
+ * A recorded run, packed small enough to travel in a link, and turned into a .tcx file
+ * that Strava (strava.com/upload) accepts. Pure JS: used by the watch app (packing),
+ * the web app (unpacking + .tcx) and the tests.
+ *
+ * Run object:
+ *   { v: 1, start: epoch ms, code: 'workout code', laps: [Lap], pts: [Point] }
+ *   Lap   = { type: 'warmup'|'lead'|'rep'|'rest'|'cooldown', t0: s, t1: s, n?, of?, dist?, pace? }
+ *           (t0/t1 seconds since start; dist m and pace s/km are the targets of a rep)
+ *   Point = [t s since start (integer), lat|null, lon|null, hr (0 = none)]
+ *           lat/lon null = no position recorded (rests, pauses): no distance counted.
+ */
+
+/* ---------- base64url ---------- */
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+export function bytesToB64(bytes) {
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i], b = bytes[i + 1], c = bytes[i + 2]
+    const n = (a << 16) | ((b || 0) << 8) | (c || 0)
+    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63]
+    if (i + 1 < bytes.length) out += B64[(n >> 6) & 63]
+    if (i + 2 < bytes.length) out += B64[n & 63]
+  }
+  return out
+}
+export function b64ToBytes(str) {
+  const out = []
+  let n = 0, bits = 0
+  for (const ch of str) {
+    const v = B64.indexOf(ch)
+    if (v < 0) throw new Error('Bad run data')
+    n = (n << 6) | v; bits += 6
+    if (bits >= 8) { bits -= 8; out.push((n >> bits) & 255) }
+  }
+  return out
+}
+const utf8 = s => { const out = []; for (const ch of unescape(encodeURIComponent(s))) out.push(ch.charCodeAt(0)); return out }
+const fromUtf8 = b => decodeURIComponent(escape(String.fromCharCode(...b)))
+
+/* ---------- zigzag varints ---------- */
+function putVar(out, v) {
+  let z = v >= 0 ? v * 2 : -v * 2 - 1
+  while (z >= 128) { out.push((z % 128) | 128); z = Math.floor(z / 128) }
+  out.push(z)
+}
+function getVar(bytes, pos) {
+  let z = 0, mul = 1, b
+  do { b = bytes[pos.i++]; if (b === undefined) throw new Error('Bad run data'); z += (b & 127) * mul; mul *= 128 } while (b & 128)
+  return z % 2 ? -(z + 1) / 2 : z / 2
+}
+
+const E6 = 1e6
+/* Pack a run into a compact string: base64url(JSON header) + '.' + base64url(point stream). */
+export function packRun(run) {
+  const { pts, ...meta } = run
+  const out = []
+  let pt = 0, plat = 0, plon = 0, phr = 0
+  for (const [t, lat, lon, hr] of pts) {
+    const has = lat != null && lon != null
+    putVar(out, (t - pt) * 2 + (has ? 1 : 0)); pt = t
+    if (has) {
+      const la = Math.round(lat * E6), lo = Math.round(lon * E6)
+      putVar(out, la - plat); putVar(out, lo - plon); plat = la; plon = lo
+    }
+    const h = Math.round(hr || 0); putVar(out, h - phr); phr = h
+  }
+  return bytesToB64(utf8(JSON.stringify(meta))) + '.' + bytesToB64(out)
+}
+export function unpackRun(str) {
+  const [head, body = ''] = String(str).trim().split('.')
+  const meta = JSON.parse(fromUtf8(b64ToBytes(head)))
+  const bytes = b64ToBytes(body), pos = { i: 0 }, pts = []
+  let pt = 0, plat = 0, plon = 0, phr = 0
+  while (pos.i < bytes.length) {
+    const f = getVar(bytes, pos)
+    const has = ((f % 2) + 2) % 2 === 1
+    pt += (f - (has ? 1 : 0)) / 2
+    let lat = null, lon = null
+    if (has) { plat += getVar(bytes, pos); plon += getVar(bytes, pos); lat = plat / E6; lon = plon / E6 }
+    phr += getVar(bytes, pos)
+    pts.push([pt, lat, lon, phr])
+  }
+  return { ...meta, pts }
+}
+
+/* ---------- distances and laps ---------- */
+export function haversine(a, b) {
+  const R = 6371008.8, rad = Math.PI / 180
+  const dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)))
+}
+/* Cumulative distance per point; only consecutive positioned points count. */
+export function cumulative(pts) {
+  const d = []
+  let tot = 0, prev = null
+  for (const p of pts) {
+    if (p[1] != null) { if (prev) tot += haversine(prev, [p[1], p[2]]); prev = [p[1], p[2]] }
+    else prev = null
+    d.push(tot)
+  }
+  return d
+}
+export function lapStats(run) {
+  const cum = cumulative(run.pts)
+  const at = t => { // distance at time t
+    let v = 0
+    for (let i = 0; i < run.pts.length && run.pts[i][0] <= t; i++) v = cum[i]
+    return v
+  }
+  return run.laps.map(l => {
+    const dist = at(l.t1) - at(l.t0), time = l.t1 - l.t0
+    const hrs = run.pts.filter(p => p[0] >= l.t0 && p[0] < l.t1 && p[3] > 0).map(p => p[3])
+    return { ...l, time, gpsDist: dist, avgHr: hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null, maxHr: hrs.length ? Math.max(...hrs) : null }
+  })
+}
+
+const LAP_NAME = { warmup: 'Warm-up', lead: 'Get ready', rep: 'Rep', rest: 'Rest', cooldown: 'Cool-down' }
+export const lapName = l => (l.type === 'rep' ? `Rep ${l.n}/${l.of} · ${l.dist} m` : LAP_NAME[l.type] || l.type)
+
+/* ---------- .tcx (Training Center XML) ---------- */
+const iso = ms => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
+const xml = s => String(s).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))
+export function runToTCX(run, { name = 'Track intervals' } = {}) {
+  const cum = cumulative(run.pts)
+  const laps = lapStats(run)
+  const body = laps.map(l => {
+    const idx = run.pts.map((p, i) => i).filter(i => run.pts[i][0] >= l.t0 && (run.pts[i][0] < l.t1 || l === laps[laps.length - 1]))
+    const tps = idx.map(i => {
+      const [t, lat, lon, hr] = run.pts[i]
+      return '        <Trackpoint>' +
+        `<Time>${iso(run.start + t * 1000)}</Time>` +
+        (lat != null ? `<Position><LatitudeDegrees>${lat.toFixed(6)}</LatitudeDegrees><LongitudeDegrees>${lon.toFixed(6)}</LongitudeDegrees></Position>` : '') +
+        `<DistanceMeters>${cum[i].toFixed(1)}</DistanceMeters>` +
+        (hr > 0 ? `<HeartRateBpm><Value>${hr}</Value></HeartRateBpm>` : '') +
+        '</Trackpoint>'
+    }).join('\n')
+    return `    <Lap StartTime="${iso(run.start + l.t0 * 1000)}">
+      <TotalTimeSeconds>${l.time.toFixed(1)}</TotalTimeSeconds>
+      <DistanceMeters>${l.gpsDist.toFixed(1)}</DistanceMeters>
+      <Calories>0</Calories>
+${l.avgHr ? `      <AverageHeartRateBpm><Value>${l.avgHr}</Value></AverageHeartRateBpm>\n      <MaximumHeartRateBpm><Value>${l.maxHr}</Value></MaximumHeartRateBpm>\n` : ''}      <Intensity>${l.type === 'rep' ? 'Active' : 'Resting'}</Intensity>
+      <TriggerMethod>Manual</TriggerMethod>
+      <Track>
+${tps}
+      </Track>
+      <Notes>${xml(lapName(l))}</Notes>
+    </Lap>`
+  }).join('\n')
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+  <Activities>
+    <Activity Sport="Running">
+      <Id>${iso(run.start)}</Id>
+${body}
+      <Notes>${xml(name)}${run.code ? xml(' · ' + run.code) : ''}</Notes>
+    </Activity>
+  </Activities>
+  <Author xsi:type="Application_t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name>Track Pacer</Name><Build><Version><VersionMajor>0</VersionMajor><VersionMinor>4</VersionMinor></Version></Build><LangID>en</LangID><PartNumber>000-00000-00</PartNumber></Author>
+</TrainingCenterDatabase>
+`
+}
+
+/* ---------- lane snapping (like the watch's Track Run) ----------
+ * Fit a standard 400 m track (84.39 m straights, 36.5 m kerb radius) to the GPS points
+ * of the reps, then move every point near the track onto the running line of the lane
+ * you ran in. Lane n line: kerb + (n-1)·1.22 m + 0.20 m (lane 1: kerb + 0.30 m).
+ * Lane 1 = 400.00 m a lap, lane 2 = 407.04 m, lane 8 = 453.03 m. */
+export const TRACK = { straight: 84.39, kerb: 36.5, laneWidth: 1.22 }
+export const laneRadius = lane => TRACK.kerb + (lane <= 1 ? 0.3 : (lane - 1) * TRACK.laneWidth + 0.2)
+export const laneLap = lane => 2 * TRACK.straight + 2 * Math.PI * laneRadius(lane)
+
+const EARTH = 6371008.8, RAD = Math.PI / 180
+function projection(points) {
+  const lat0 = points.reduce((a, p) => a + p[0], 0) / points.length
+  const lon0 = points.reduce((a, p) => a + p[1], 0) / points.length
+  const k = Math.cos(lat0 * RAD)
+  return {
+    toXY: ([lat, lon]) => [(lon - lon0) * RAD * EARTH * k, (lat - lat0) * RAD * EARTH],
+    toLL: ([x, y]) => [lat0 + y / EARTH / RAD, lon0 + x / (EARTH * k) / RAD],
+  }
+}
+/* Track frame: u along the straights, v across; returns [u, v] and the radial distance. */
+function trackFrame(p, f) {
+  const dx = p[0] - f.cx, dy = p[1] - f.cy, c = Math.cos(f.th), s = Math.sin(f.th)
+  const u = dx * c + dy * s, v = -dx * s + dy * c, h = TRACK.straight / 2
+  const rho = Math.abs(u) <= h ? Math.abs(v) : Math.hypot(Math.abs(u) - h, v)
+  return { u, v, rho }
+}
+function median(a) { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0 }
+function fitCost(xy, f) {
+  const rhos = xy.map(p => trackFrame(p, f).rho)
+  const r = median(rhos)
+  let c = 0
+  for (const rho of rhos) c += Math.min((rho - r) ** 2, 100) // outliers count at most 10 m
+  return { cost: c / xy.length, r }
+}
+
+/* Fit the track to a run's rep positions. Returns { cx, cy, th, r, rms, n, proj } or null. */
+export function fitTrack(run) {
+  const reps = run.laps.filter(l => l.type === 'rep')
+  const inRep = t => reps.some(l => t >= l.t0 && t <= l.t1)
+  let pos = run.pts.filter(p => p[1] != null && inRep(p[0])).map(p => [p[1], p[2]])
+  if (pos.length < 40) pos = run.pts.filter(p => p[1] != null).map(p => [p[1], p[2]])
+  if (pos.length < 40) return null
+  const proj = projection(pos)
+  let xy = pos.map(proj.toXY)
+  if (xy.length > 400) { const step = xy.length / 400; xy = Array.from({ length: 400 }, (_, i) => xy[Math.floor(i * step)]) }
+  const mx = xy.reduce((a, p) => a + p[0], 0) / xy.length, my = xy.reduce((a, p) => a + p[1], 0) / xy.length
+  // coarse grid: centre within ±40 m of the centroid, every 6° of rotation
+  let best = []
+  for (let dx = -40; dx <= 40; dx += 10) for (let dy = -40; dy <= 40; dy += 10) for (let deg = 0; deg < 180; deg += 6) {
+    const f = { cx: mx + dx, cy: my + dy, th: deg * RAD }
+    best.push({ f, cost: fitCost(xy, f).cost })
+  }
+  best.sort((a, b) => a.cost - b.cost)
+  best = best.slice(0, 5)
+  // pattern search from the best few
+  let top = null
+  for (const b of best) {
+    let f = b.f, cost = b.cost, step = 5, astep = 3 * RAD, iter = 0
+    while (step > 0.02 && iter++ < 1500) {
+      let moved = false
+      for (const [ddx, ddy, dth] of [[step, 0, 0], [-step, 0, 0], [0, step, 0], [0, -step, 0], [0, 0, astep], [0, 0, -astep]]) {
+        const g = { cx: f.cx + ddx, cy: f.cy + ddy, th: f.th + dth }
+        if (Math.hypot(g.cx - mx, g.cy - my) > 60) continue // the track can't be far from its own runners
+        const c = fitCost(xy, g).cost
+        if (c < cost) { f = g; cost = c; moved = true }
+      }
+      if (!moved) { step /= 2; astep /= 2 }
+    }
+    if (!top || cost < top.cost) top = { f, cost }
+  }
+  const { r } = fitCost(xy, top.f)
+  // a track fit needs points close to one stadium shape of a sensible radius
+  if (top.cost > 25 || r < 30 || r > 52) return null
+  return { ...top.f, r, rms: Math.sqrt(top.cost), n: xy.length, proj }
+}
+
+/* New run with points near the track moved onto the lane's running line. */
+export function snapToTrack(run, lane = 1, fit = fitTrack(run)) {
+  if (!fit) return { ...run, snapped: null }
+  const rl = laneRadius(lane), h = TRACK.straight / 2
+  const c = Math.cos(fit.th), s = Math.sin(fit.th)
+  let moved = 0
+  const pts = run.pts.map(p => {
+    if (p[1] == null) return p
+    const q = fit.proj.toXY([p[1], p[2]])
+    const { u, v, rho } = trackFrame(q, fit)
+    if (Math.abs(rho - fit.r) > 15) return p // off the track (e.g. a jog outside): keep as recorded
+    let su, sv
+    if (Math.abs(u) <= h) { su = u; sv = Math.sign(v || 1) * rl }
+    else { const eu = Math.sign(u) * h, a = Math.atan2(v, u - eu); su = eu + rl * Math.cos(a); sv = rl * Math.sin(a) }
+    const [lat, lon] = fit.proj.toLL([fit.cx + su * c - sv * s, fit.cy + su * s + sv * c])
+    moved++
+    return [p[0], Math.round(lat * 1e6) / 1e6, Math.round(lon * 1e6) / 1e6, p[3]]
+  })
+  return { ...run, pts, lane, snapped: { lane, moved, rms: fit.rms } }
+}

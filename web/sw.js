@@ -2,7 +2,7 @@
    Pages: network first (so updates arrive), cached copy if the network is slow or down.
    Everything else, including Google Fonts: cache first. */
 const CACHE = 'track-pacer-__BUILD__'
-const ASSETS = ['./', 'index.html', 'pwa.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png']
+const ASSETS = ['./', 'index.html', 'run.html', 'pwa.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png']
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()))
@@ -22,10 +22,11 @@ self.addEventListener('fetch', e => {
   if (!sameOrigin && !fonts) return
 
   if (req.mode === 'navigate') {
+    const page = /\/run\.html$/.test(url.pathname) ? 'run.html' : 'index.html'
     e.respondWith(
       timeout(3000, fetch(req))
-        .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put('index.html', copy)); return res })
-        .catch(() => caches.match('index.html')),
+        .then(res => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(page, copy)) } return res })
+        .catch(() => caches.match(page)),
     )
     return
   }

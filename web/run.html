@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0A1520">
+<title>Track Pacer run</title>
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+:root {
+  --bg: #E9EEF2; --surface: #FFFFFF; --surface-2: #F3F6F8; --ink: #0F1D28; --ink-2: #4F6475; --line: #C6D1DA;
+  --track: #B8452F; --infield: #3D8452; --lane: rgba(255,255,255,.75);
+  --pacer: #008F7C; --pacer-ink: #FFFFFF; --pacer-soft: rgba(0,143,124,.14); --warn: #B45309; --raw: #F5D90A;
+  --shadow: 0 1px 2px rgba(15,29,40,.06), 0 8px 24px rgba(15,29,40,.06);
+  --f-display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0A1520; --surface: #112130; --surface-2: #183044; --ink: #E7EEF3; --ink-2: #93A7B6; --line: #24394B;
+  --track: #A33F2C; --infield: #1C4A30; --lane: rgba(255,255,255,.6);
+  --pacer: #3BE3C4; --pacer-ink: #04211C; --pacer-soft: rgba(59,227,196,.14); --warn: #F5A524;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.25); color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #0A1520; --surface: #112130; --surface-2: #183044; --ink: #E7EEF3; --ink-2: #93A7B6; --line: #24394B;
+  --track: #A33F2C; --infield: #1C4A30; --lane: rgba(255,255,255,.6);
+  --pacer: #3BE3C4; --pacer-ink: #04211C; --pacer-soft: rgba(59,227,196,.14); --warn: #F5A524;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.25); color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--f-body); -webkit-text-size-adjust: 100%; }
+main { max-width: 760px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom)); }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 4px 0 14px; }
+h1 { font: 700 28px/1.05 var(--f-display); letter-spacing: .01em; margin: 0; }
+h1 small { display: block; font: 500 15px/1.3 var(--f-body); color: var(--ink-2); margin-top: 4px; letter-spacing: 0; }
+a { color: var(--pacer); }
+.card { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); padding: 16px; margin-bottom: 14px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.stat b { display: block; font: 700 26px/1 var(--f-display); font-variant-numeric: tabular-nums; }
+.stat span { font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; }
+@media (max-width: 480px) { .stats { grid-template-columns: repeat(2, 1fr); row-gap: 14px; } }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.label { font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .06em; margin-right: 2px; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg button { border: 0; background: transparent; color: var(--ink); font: 600 15px var(--f-body); min-width: 34px; height: 34px; border-radius: 8px; cursor: pointer; padding: 0 8px; }
+.seg button[aria-pressed="true"] { background: var(--pacer); color: var(--pacer-ink); }
+svg { display: block; width: 100%; height: auto; margin-top: 12px; }
+.note { color: var(--ink-2); font-size: 13px; margin: 8px 0 0; }
+.legend { display: flex; gap: 14px; font-size: 13px; color: var(--ink-2); margin-top: 8px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font: 600 12px var(--f-body); color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; }
+tr.rest td { color: var(--ink-2); }
+.good { color: var(--pacer); font-weight: 600; } .off { color: var(--warn); font-weight: 600; }
+.scroll { overflow-x: auto; margin: 0 -4px; }
+@media (max-width: 480px) { th, td { padding: 8px 4px; font-size: 14px; } .wide { display: none; } }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 20px; border-radius: 12px; border: 0;
+  font: 600 16px var(--f-body); cursor: pointer; text-decoration: none; }
+.btn.primary { background: var(--pacer); color: var(--pacer-ink); }
+.btn.ghost { background: var(--surface-2); color: var(--ink); }
+ol { padding-left: 20px; margin: 10px 0 0; } ol li { margin: 4px 0; }
+textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: 13px ui-monospace, monospace; padding: 10px; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; user-select: none; }
+.toggle input { width: 20px; height: 20px; accent-color: var(--pacer); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Your track session<small id="sub">Track Pacer Run</small></h1>
+    <a href="./" class="note" style="margin:0">Track Pacer ›</a>
+  </header>
+
+  <section id="empty" class="card" hidden>
+    <p style="margin-top:0"><b>No run in this link.</b> Open a run from the Zepp app: Profile › your watch › Track Pacer Run › Your runs. Or paste a run link here:</p>
+    <textarea id="paste" placeholder="https://…/run.html#r=…" aria-label="Run link"></textarea>
+    <div class="row" style="margin-top:10px"><button class="btn primary" id="open">Open run</button></div>
+    <p class="note" id="pasteErr"></p>
+  </section>
+
+  <div id="view" hidden>
+    <section class="card">
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <div class="row"><span class="label">Lane</span><div class="seg" id="lanes" role="group" aria-label="Lane"></div></div>
+        <label class="toggle"><input type="checkbox" id="snap" checked> Snap to lane</label>
+      </div>
+      <svg id="map" viewBox="0 0 400 240" role="img" aria-label="Track trace"></svg>
+      <div class="legend" id="legend"></div>
+      <p class="note" id="fitNote"></p>
+    </section>
+
+    <section class="card">
+      <div class="scroll"><table id="laps"></table></div>
+      <p class="note">± is your time against the target for the rep. Distances are from GPS (snapped to your lane when on); rests are stationary, so they record heart rate only.</p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <button class="btn primary" id="dl">Download .tcx</button>
+        <a class="btn ghost" href="https://www.strava.com/upload/select" target="_blank" rel="noopener">Open Strava upload ›</a>
+      </div>
+      <ol class="note">
+        <li>Download the .tcx (it uses the lane and snapping chosen above).</li>
+        <li>On strava.com/upload choose <b>File</b> and pick the download. On a phone, use the Strava website in the browser (the app has no file upload).</li>
+        <li>Laps appear as Strava laps; rests are marked as resting.</li>
+      </ol>
+    </section>
+  </div>
+</main>
+
+<script>/*__RUNFILE__*/</script>
+<script>
+const { unpackRun, lapStats, runToTCX, fitTrack, snapToTrack, laneRadius, laneLap, lapName, cumulative, TRACK } = RunFile
+const $ = id => document.getElementById(id)
+const fmt = (s, dec = 0) => {
+  if (s == null || !isFinite(s)) return '–'
+  const neg = s < 0; s = Math.abs(s)
+  const m = Math.floor(s / 60), r = s - m * 60
+  const rs = dec ? r.toFixed(dec).padStart(3 + dec, '0') : String(Math.round(r)).padStart(2, '0')
+  return (neg ? '−' : '') + (rs === '60' ? `${m + 1}:00` : `${m}:${rs}`)
+}
+const store = { get: k => { try { return localStorage.getItem(k) } catch (e) { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch (e) {} } }
+
+let run = null, fit = null, lane = 1, snap = true
+
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1))
+  const r = h.get('r')
+  if (!r) return false
+  try { run = unpackRun(r) } catch (e) { return 'This link is damaged or cut short.' }
+  lane = +(h.get('lane') || run.lane || store.get('lane') || 1)
+  if (!(lane >= 1 && lane <= 8)) lane = 1
+  fit = fitTrack(run)
+  return true
+}
+
+function current() { return snap && fit ? snapToTrack(run, lane, fit) : run }
+
+function render() {
+  const r = current(), laps = lapStats(r)
+  const d = new Date(run.start)
+  $('title').firstChild.textContent = run.code || 'Track session'
+  $('sub').textContent = d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const reps = laps.filter(l => l.type === 'rep')
+  const total = laps.length ? laps[laps.length - 1].t1 - laps[0].t0 : 0
+  const cum = cumulative(r.pts), km = (cum[cum.length - 1] || 0) / 1000
+  const hrs = r.pts.filter(p => p[3] > 0).map(p => p[3])
+  $('stats').innerHTML = [
+    [`${reps.length}`, 'reps'], [km.toFixed(2), 'km'], [fmt(total), 'total time'],
+    [hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : '–', 'avg bpm'],
+  ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('')
+
+  $('lanes').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button type="button" aria-pressed="${n === lane}" data-lane="${n}">${n}</button>`).join('')
+  $('snap').disabled = !fit
+  $('fitNote').textContent = fit
+    ? `Track found from ${fit.n} GPS points (typical GPS error ${fit.rms.toFixed(1)} m). One lap of lane ${lane} is ${laneLap(lane).toFixed(2)} m.`
+    : 'No track shape found in this run (it needs reps with GPS going round the track), so the trace is shown as recorded.'
+
+  // laps table
+  const rows = laps.map(l => {
+    const isRep = l.type === 'rep'
+    const target = isRep ? l.dist / 1000 * l.pace : null
+    const diff = isRep ? l.time - target : null
+    const per400 = isRep && l.gpsDist > 50 ? l.time / l.gpsDist * 400 : null
+    return `<tr class="${isRep ? '' : 'rest'}"><td>${lapName(l)}</td>
+      <td>${fmt(l.time, isRep ? 1 : 0)}</td>
+      <td class="wide">${isRep ? fmt(target, 1) : ''}</td>
+      <td class="${diff == null ? '' : Math.abs(diff) <= 1 ? 'good' : 'off'}">${diff == null ? '' : (diff > 0 ? '+' : diff < 0 ? '−' : '±') + Math.abs(diff).toFixed(1)}</td>
+      <td>${l.gpsDist ? Math.round(l.gpsDist) + ' m' : '–'}</td>
+      <td>${per400 ? fmt(per400, 1) : ''}</td>
+      <td>${l.avgHr || '–'}</td></tr>`
+  }).join('')
+  $('laps').innerHTML = `<thead><tr><th>Lap</th><th>Time</th><th class="wide">Target</th><th>±</th><th>GPS</th><th>/400 m</th><th>bpm</th></tr></thead><tbody>${rows}</tbody>`
+
+  drawMap(r)
+}
+
+function drawMap(r) {
+  const svg = $('map')
+  const isRep = t => run.laps.some(l => l.type === 'rep' && t >= l.t0 && t <= l.t1)
+  // to local metres: the track frame when found (straights horizontal), else a plain projection
+  let toXY
+  if (fit) {
+    const c = Math.cos(fit.th), s = Math.sin(fit.th)
+    toXY = (lat, lon) => { const [x, y] = fit.proj.toXY([lat, lon]); const dx = x - fit.cx, dy = y - fit.cy; return [dx * c + dy * s, -(-dx * s + dy * c)] }
+  } else {
+    const pts = run.pts.filter(p => p[1] != null)
+    if (!pts.length) { svg.innerHTML = ''; $('legend').innerHTML = '<span>No GPS recorded.</span>'; return }
+    const lat0 = pts.reduce((a, p) => a + p[1], 0) / pts.length, lon0 = pts.reduce((a, p) => a + p[2], 0) / pts.length, k = Math.cos(lat0 * Math.PI / 180)
+    toXY = (lat, lon) => [(lon - lon0) * 111320 * k, -(lat - lat0) * 110574]
+  }
+  // polylines split wherever a point has no position
+  const lines = (pts, filt) => {
+    const out = []; let cur = []
+    for (const p of pts) {
+      if (p[1] == null || !filt(p[0])) { if (cur.length > 1) out.push(cur); cur = []; continue }
+      cur.push(toXY(p[1], p[2]))
+    }
+    if (cur.length > 1) out.push(cur)
+    return out
+  }
+  const repLines = lines(r.pts, isRep), otherLines = lines(r.pts, t => !isRep(t))
+  const rawLines = snap && fit ? lines(run.pts, isRep) : []
+  const h = TRACK.straight / 2
+  let minX = -h - 50, maxX = h + 50, minY = -50, maxY = 50
+  if (!fit) {
+    const all = [...repLines, ...otherLines].flat()
+    minX = Math.min(...all.map(p => p[0])) - 10; maxX = Math.max(...all.map(p => p[0])) + 10
+    minY = Math.min(...all.map(p => p[1])) - 10; maxY = Math.max(...all.map(p => p[1])) + 10
+  }
+  const W = maxX - minX, H = maxY - minY
+  svg.setAttribute('viewBox', `${minX} ${minY} ${W} ${H}`)
+  const stadium = rr => `M ${-h} ${rr} L ${h} ${rr} A ${rr} ${rr} 0 0 0 ${h} ${-rr} L ${-h} ${-rr} A ${rr} ${rr} 0 0 0 ${-h} ${rr} Z`
+  const poly = (ls, cls) => ls.map(l => `<polyline points="${l.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' ')}" class="${cls}"/>`).join('')
+  const outer = TRACK.kerb + 8 * TRACK.laneWidth
+  let track = ''
+  if (fit) {
+    track += `<path d="${stadium(outer + 1)}" fill="var(--track)"/>`
+    track += `<path d="${stadium(TRACK.kerb)}" fill="var(--infield)"/>`
+    for (let n = 1; n < 8; n++) track += `<path d="${stadium(TRACK.kerb + n * TRACK.laneWidth)}" fill="none" stroke="var(--lane)" stroke-width=".12"/>`
+    track += `<path d="${stadium(laneRadius(lane))}" fill="none" stroke="#fff" stroke-width=".35" stroke-dasharray="1.4 1.4" opacity=".55"/>`
+  }
+  svg.innerHTML = `<style>
+      .rep{fill:none;stroke:var(--pacer);stroke-width:1.3;stroke-linejoin:round;stroke-linecap:round}
+      .other{fill:none;stroke:var(--ink-2);stroke-width:.8;stroke-dasharray:2 1.5;stroke-linejoin:round}
+      .raw{fill:none;stroke:var(--raw);stroke-width:.55;opacity:.8;stroke-linejoin:round}
+    </style>${track}${poly(otherLines, 'other')}${poly(rawLines, 'raw')}${poly(repLines, 'rep')}`
+  $('legend').innerHTML = `<span><i style="background:var(--pacer)"></i>Reps${snap && fit ? ` (lane ${lane})` : ''}</span>` +
+    (rawLines.length ? '<span><i style="background:var(--raw)"></i>Reps as recorded</span>' : '') +
+    (otherLines.length ? '<span><i style="background:var(--ink-2)"></i>Warm-up / cool-down</span>' : '')
+}
+
+function download() {
+  const r = current()
+  const name = `Track intervals${run.code ? ' ' + run.code : ''}`
+  const blob = new Blob([runToTCX(r, { name })], { type: 'application/vnd.garmin.tcx+xml' })
+  const d = new Date(run.start), p = n => String(n).padStart(2, '0')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `track-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.tcx`
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+function show() {
+  const ok = readHash()
+  $('empty').hidden = ok === true; $('view').hidden = ok !== true
+  $('pasteErr').textContent = typeof ok === 'string' ? ok : ''
+  if (ok === true) render()
+}
+$('lanes').addEventListener('click', e => {
+  const b = e.target.closest('button[data-lane]'); if (!b) return
+  lane = +b.dataset.lane; store.set('lane', String(lane)); render()
+})
+$('snap').addEventListener('change', e => { snap = e.target.checked; render() })
+$('dl').addEventListener('click', download)
+$('open').addEventListener('click', () => {
+  const v = $('paste').value.trim(), i = v.indexOf('#')
+  location.hash = i >= 0 ? v.slice(i + 1) : (v.startsWith('r=') ? v : 'r=' + v)
+})
+addEventListener('hashchange', show)
+show()
+</script>
+</body>
+</html>

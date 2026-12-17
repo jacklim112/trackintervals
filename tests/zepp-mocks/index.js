@@ -1,8 +1,9 @@
-/* Stand-ins for the Zepp OS APIs the watch extension uses, recording what it does. */
+/* Stand-ins for the Zepp OS APIs the watch extension and app use, recording what they do. */
 export const sim = { now: 0, workoutStartedAt: null, workoutPausedAt: null, pausedMs: 0,
   pauseWorkout() { if (sim.workoutPausedAt == null) sim.workoutPausedAt = sim.now },
   resumeWorkout() { if (sim.workoutPausedAt != null) { sim.pausedMs += sim.now - sim.workoutPausedAt; sim.workoutPausedAt = null } },
-  buzzes: [], widgets: [], storage: new Map(), distanceKm: 0, phone: null, requests: [] }
+  buzzes: [], widgets: [], storage: new Map(), distanceKm: 0, phone: null, requests: [], onRequest: null,
+  gps: null, geoCbs: [], hr: 0, keyCb: null, files: new Map(), screen: {}, settings: new Map(), sideCalls: [] }
 
 /* @zos/ui */
 export const widget = { FILL_RECT: 'FILL_RECT', ARC: 'ARC', TEXT: 'TEXT', BUTTON: 'BUTTON' }
@@ -30,6 +31,41 @@ export class Vibrator {
   setMode() {}
 }
 
+export class Geolocation {
+  start() { sim.screen.gpsOn = true }
+  stop() { sim.screen.gpsOn = false }
+  onChange(cb) { sim.geoCbs.push(cb) }
+  offChange(cb) { sim.geoCbs = sim.geoCbs.filter(c => c !== cb) }
+  getStatus() { return sim.gps ? 'A' : 'V' }
+  getLatitude() { return sim.gps ? sim.gps[0] : undefined }
+  getLongitude() { return sim.gps ? sim.gps[1] : undefined }
+}
+export class HeartRate {
+  getCurrent() { return sim.hr }
+  onCurrentChange() {}
+  offCurrentChange() {}
+}
+
+/* @zos/interaction */
+export const KEY_UP = 'UP', KEY_DOWN = 'DOWN', KEY_SELECT = 'SELECT', KEY_HOME = 'HOME', KEY_SHORTCUT = 'SHORTCUT', KEY_BACK = 'BACK'
+export const KEY_EVENT_CLICK = 'click', KEY_EVENT_LONG_PRESS = 'long', KEY_EVENT_DOUBLE_CLICK = 'double'
+export function onKey({ callback }) { sim.keyCb = callback }
+export function offKey() { sim.keyCb = null }
+
+/* @zos/display */
+export function setPageBrightTime({ brightTime }) { sim.screen.bright = brightTime }
+export function resetPageBrightTime() { sim.screen.bright = null }
+export function pauseDropWristScreenOff() { sim.screen.wrist = 'kept on' }
+export function resetDropWristScreenOff() { sim.screen.wrist = null }
+export function pausePalmScreenOff() {}
+export function resetPalmScreenOff() {}
+export function setWakeUpRelaunch({ relaunch }) { sim.screen.relaunch = relaunch }
+
+/* @zos/fs */
+export function writeFileSync({ path, data }) { sim.files.set(path, data) }
+export function readFileSync({ path }) { if (!sim.files.has(path)) throw new Error('no file'); return sim.files.get(path) }
+export function rmSync({ path }) { sim.files.delete(path) }
+
 /* @zos/app-access */
 const clock = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? `${h}:${String(m).padStart(2, '0')}` : `${m}`) + `:${String(x).padStart(2, '0')}` }
 export function getSportData(opts, cb) {
@@ -53,7 +89,18 @@ export const px = v => v
 
 /* @zeppos/zml */
 export function BasePage(def) {
-  def.request = req => { sim.requests.push(req); return sim.phone ? Promise.resolve(sim.phone) : Promise.reject(new Error('no phone')) }
+  def.request = req => {
+    sim.requests.push(req)
+    if (sim.onRequest) return sim.onRequest(req)
+    return sim.phone ? Promise.resolve(sim.phone) : Promise.reject(new Error('no phone'))
+  }
   return def
 }
 export function BaseApp(def) { return def }
+
+/* @zeppos/zml/base-side (phone side service) */
+export const settingsLib = {
+  getItem: k => (sim.settings.has(k) ? sim.settings.get(k) : undefined),
+  setItem: (k, v) => { sim.settings.set(k, String(v)) },
+}
+export function BaseSideService(def) { def.call = msg => sim.sideCalls.push(msg); return def }

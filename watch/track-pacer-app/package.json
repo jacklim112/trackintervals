@@ -1,0 +1,12 @@
+{
+  "name": "track-pacer-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Track Pacer standalone app for Zepp OS (Amazfit Balance): button control, GPS + heart rate recording, .tcx export",
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0"
+  },
+  "dependencies": {
+    "@zeppos/zml": "^0.0.25"
+  }
+}
