@@ -36,7 +36,7 @@ The same actions are on the screen as buttons. If a button does something differ
    - **Workout menu** (before you start): 400, 200, 300, 600, 800, 1000, 1200 and 1600 m repeats, Ladder (400-800-1200-1200-800-400), Pyramid and Cut-down 800s. Use ‹ › to browse, −5/−1/+1/+5 to change the pace per 400 m in 5 s or 1 s steps (the per-km pace is shown under it), − / + for the number of reps, then **USE**.
    - **Warm-up**, **Cool-down** and **Record GPS + HR** switches.
 
-Turning the crown steps one page at a time. The dots on the right show which page you're on. A sideways swipe goes back to the pacer. During a session a swipe never closes the app; the buttons work from every page.
+Turning the crown steps one page at a time. On the Balance the crown is the top button: pressing it is play/pause; turning it only changes the page. The settings page shows the last key the watch reported ("Last key: …"), useful if a button does something unexpected. The dots on the right show which page you're on. A sideways swipe goes back to the pacer. During a session a swipe never closes the app; the buttons work from every page.
 
 A workout or lane chosen on the watch stays until you change it again on the watch, or change that setting in the Zepp app.
 

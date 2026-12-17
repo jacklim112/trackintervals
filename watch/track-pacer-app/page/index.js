@@ -137,7 +137,11 @@ function describe(blocks) {
   return { shape, pace, total: `${(t.dist / 1000).toFixed(1)} km · about ${fmt(t.total)}` }
 }
 // top button = Play / Pause, bottom button = Lap
-const keySide = key => (key === KEY_UP || key === KEY_SELECT || key === KEY_HOME ? 'play' : key === KEY_DOWN || key === KEY_SHORTCUT || key === KEY_BACK ? 'lap' : null)
+/* Amazfit Balance: the top button is the crown. Pressing it sends SELECT/HOME; turning it
+   sends UP/DOWN key events (one per notch), so UP/DOWN change the page, never pause. */
+const keySide = key => (key === KEY_SELECT || key === KEY_HOME ? 'play' : key === KEY_SHORTCUT || key === KEY_BACK ? 'lap' : key === KEY_UP ? 'prev' : key === KEY_DOWN ? 'next' : null)
+const KEY_NAMES = { [KEY_UP]: 'UP', [KEY_DOWN]: 'DOWN', [KEY_SELECT]: 'SELECT', [KEY_HOME]: 'HOME', [KEY_SHORTCUT]: 'SHORTCUT', [KEY_BACK]: 'BACK' }
+const EV_NAMES = { [KEY_EVENT_CLICK]: 'click', [KEY_EVENT_LONG_PRESS]: 'hold' }
 
 Page(
   BasePage({
@@ -301,8 +305,15 @@ Page(
 
     /* ---------- buttons and gestures ---------- */
     onKey(key, ev) {
-      const side = keySide(key), st = this.state
-      if (!side) { st.note = { text: `Key ${key}: not used`, until: Date.now() + 2000 }; return false }
+      const side = keySide(key), st = this.state, now = Date.now()
+      st.lastKey = `${KEY_NAMES[key] || key} ${EV_NAMES[ev] || ev}`
+      if (!side) { st.note = { text: `Key ${key}: not used`, until: now + 2000 }; this.render(); return false }
+      if (side === 'prev' || side === 'next') {
+        if (ev === KEY_EVENT_CLICK) this.stepView(side === 'next' ? 1 : -1)
+        return true
+      }
+      // a press reported while the crown is turning is part of the turn, not a tap
+      if (now - (st.crownAt || -1e9) < 300) return true
       const active = this.active()
       if (ev === KEY_EVENT_LONG_PRESS) {
         if (side === 'play' && active) { this.finish(); return true }
@@ -321,10 +332,17 @@ Page(
       if (now - (st.crownAt || 0) > 600) st.crownAcc = 0 // a new turn
       st.crownAcc = (st.crownAcc || 0) + degree
       st.crownAt = now
-      if (Math.abs(st.crownAcc) < 30 || now - (st.crownStep || 0) < 350) return
-      st.crownStep = now
+      if (Math.abs(st.crownAcc) < 30) return
       const dir = st.crownAcc > 0 ? 1 : -1
       st.crownAcc = 0
+      this.stepView(dir)
+    },
+    /* One page up or down (crown or keys). At most one page every 0.3 s, so a quick spin,
+       or a watch that reports a turn both as a crown event and as a key, moves one page. */
+    stepView(dir) {
+      const st = this.state, now = Date.now()
+      if (now - (st.stepAt || -1e9) < 300) return
+      st.stepAt = now
       const cur = st.view === 'picker' ? 'settings' : st.view
       const i = VIEWS.indexOf(cur), n = VIEWS.length
       this.show(VIEWS[(i + dir + n) % n])
@@ -692,7 +710,7 @@ Page(
       this.setLabel(W.cWarm, `Warm-up ${this.opt('warmup') ? 'On' : 'Off'}`)
       this.setLabel(W.cCool, `Cool-down ${this.opt('cooldown') ? 'On' : 'Off'}`)
       this.setLabel(W.cRec, `Record GPS + HR: ${this.opt('record') ? 'On' : 'Off'}`)
-      this.setText(W.cHint, 'Swipe for more')
+      this.setText(W.cHint, st.lastKey ? `Last key: ${st.lastKey}` : 'Swipe or turn the crown')
     },
 
     renderPicker() {
