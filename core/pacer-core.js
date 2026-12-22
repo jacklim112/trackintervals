@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   countLen: 5, // 5-4-3-2-1 (or 3)
   restMode: 'auto', // 'auto' starts the next rep; 'manual' waits for a tap
   leadIn: 10, // get-ready seconds after Start
+  repEnd: 'auto', // 'auto' ends a rep at its target time; 'lap' keeps it going until R.endRep (createRunner only)
 })
 
 /* ---------------- time formatting and parsing ---------------- */
@@ -223,6 +224,8 @@ export function createRunner(blocks, settings = {}) {
   R.hold = null
   const holding = () => !!(R.hold && R.hold())
   const isWaiting = s => s.type === 'rest' && !R.forced.has(s) && (st.restMode === 'manual' || holding())
+  // a rep that runs past its target until R.endRep, so its real time is known
+  const isOpen = s => s.type === 'rep' && st.repEnd === 'lap' && !R.forced.has(s)
 
   R.start = now => { R.running = true; R.paused = false; R.last = now; R.i = 0; R.vt = 0; R.done = false; return R.tick(now) }
   /* `at` (optional, <= now) dates the pause back, e.g. when it is noticed late. */
@@ -240,7 +243,7 @@ export function createRunner(blocks, settings = {}) {
   R.nextEventIn = () => {
     if (!R.running || R.done || R.paused) return null
     const s = segs[R.i]
-    let t = isWaiting(s) ? Infinity : s.dur
+    let t = isWaiting(s) || isOpen(s) ? Infinity : s.dur
     for (const ev of s.events) if (!ev.done && ev.t < t) t = ev.t
     return t === Infinity ? null : Math.max(0, t - R.vt)
   }
@@ -259,8 +262,8 @@ export function createRunner(blocks, settings = {}) {
     s.events = s.events.concat(countdownEvents(s.dur, { ...st, countLen: len }, R.vt).filter(e => e.kind !== 'ten'))
   }
 
-  /* End the current rep now (e.g. the runner reached the line early, or wants to cut it
-     short) and move on to what follows it. Returns the events of the move, like tick. */
+  /* End the current rep now (the runner is at the line, early or late, or cuts it short)
+     and move on to what follows it. Returns the events of the move, like tick. */
   R.endRep = now => {
     if (!R.running || R.done) return []
     if (R.paused) R.resume(now)
@@ -301,7 +304,7 @@ export function createRunner(blocks, settings = {}) {
           out.push({ ...ev, kind, seg: s, segIndex: R.i, stale: R.vt - ev.t > 1.5 })
         }
       }
-      if (!isWaiting(s) && R.vt >= s.dur - EPS) {
+      if (!isWaiting(s) && !isOpen(s) && R.vt >= s.dur - EPS) {
         if (R.i === segs.length - 1) { R.done = true; R.running = false; break }
         R.vt -= s.dur
         R.i++
@@ -337,6 +340,7 @@ export function createRunner(blocks, settings = {}) {
       v.ghost = Math.min(s.dist, R.vt / s.spm)
       v.nextMark = s.marks.find(m => m.t > R.vt + 1e-6) || null
       v.progress = Math.min(1, R.vt / s.dur)
+      v.over = isOpen(s) && R.vt >= s.dur ? R.vt - s.dur : null // seconds past the target
     } else {
       v.remaining = s.dur - R.vt
       v.progress = s.dur ? Math.min(1, R.vt / s.dur) : 1

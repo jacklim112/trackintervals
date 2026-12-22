@@ -6,6 +6,7 @@
  * Run object:
  *   { v: 1, start: epoch ms, code: 'workout code', lane?, lanes?: [[t s, lane]], laps: [Lap], pts: [Point] }
  *   lanes = the lane chosen on the watch from time t on (changed during the session).
+ *   lag = a point saved at second t shows where you were at t - lag (average age of the GPS fix, s).
  *   Lap   = { type: 'warmup'|'lead'|'rep'|'rest'|'cooldown', t0: s, t1: s, n?, of?, dist?, pace? }
  *           (t0/t1 seconds since start; dist m and pace s/km are the targets of a rep)
  *   Point = [t s since start (integer), lat|null, lon|null, hr (0 = none)]
@@ -103,15 +104,31 @@ export function cumulative(pts) {
   }
   return d
 }
+const isMoving = l => l.type === 'rep' || l.type === 'warmup' || l.type === 'cooldown'
 export function lapStats(run) {
-  const cum = cumulative(run.pts)
-  const at = t => { // distance at time t
-    let v = 0
-    for (let i = 0; i < run.pts.length && run.pts[i][0] <= t; i++) v = cum[i]
-    return v
+  const cum = cumulative(run.pts), pts = run.pts, lag = run.lag || 0
+  // distance at the last point up to time t
+  const at = t => { let v = 0; for (let i = 0; i < pts.length && pts[i][0] <= t; i++) v = cum[i]; return v }
+  // distance at the exact time t, between two points; a point saved at t shows where you were `lag` earlier
+  const exact = t => {
+    let i = -1
+    while (i + 1 < pts.length && pts[i + 1][0] <= t + lag) i++
+    if (i < 0) return 0
+    // a point can repeat the fix of the second before (a late GPS update): use the fresh points around t
+    let a = i, b = i + 1
+    while (a > 0 && cum[a] === cum[a - 1] && i - a < 2) a--
+    while (b < pts.length && cum[b] === cum[a]) b++
+    const gap = b < pts.length ? pts[b][0] - pts[a][0] : 0
+    if (!(gap > 0 && gap <= 3)) return cum[i]
+    // you cross the line at the speed of the second before, then slow down: never past the next point
+    const back = a ? pts[a][0] - pts[a - 1][0] : 0, step = cum[b] - cum[a]
+    const speed = back > 0 && back <= 3 ? (cum[a] - cum[a - 1]) / back : step / gap
+    return cum[a] + Math.min(step, (t + lag - pts[a][0]) * speed)
   }
-  return run.laps.map(l => {
-    const dist = at(l.t1) - at(l.t0), time = l.t1 - l.t0
+  // A lap you run through ends mid-stride. A rest ends standing on the line.
+  const end = i => (isMoving(run.laps[i]) ? exact(run.laps[i].t1) : at(run.laps[i].t1))
+  return run.laps.map((l, i) => {
+    const dist = Math.max(0, end(i) - (i ? end(i - 1) : at(l.t0))), time = l.t1 - l.t0
     const hrs = run.pts.filter(p => p[0] >= l.t0 && p[0] < l.t1 && p[3] > 0).map(p => p[3])
     return { ...l, time, gpsDist: dist, avgHr: hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : null, maxHr: hrs.length ? Math.max(...hrs) : null }
   })

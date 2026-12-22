@@ -6,7 +6,7 @@ import { decodeWorkout, encodeWorkout, totals, fmt } from '../shared/pacer-core'
 import { PRESETS, presetBlocks, presetTitle } from '../shared/presets'
 
 const DEFAULT_CODE = '12x400@2:00r1:00'
-const DEFAULTS = { cueEvery: 100, countLen: 5, restMode: 'auto', leadIn: 10, lane: 1 }
+const DEFAULTS = { cueEvery: 100, countLen: 5, restMode: 'auto', repEnd: 'lap', leadIn: 10, lane: 1 }
 const SITE = 'https://jacklim112.github.io/trackintervals/run.html'
 const pad = n => String(n).padStart(2, '0')
 // 12 × 400 m, or 200 · 400 · 600 · 800 · 600 · 400 · 200 for mixed sessions
@@ -30,7 +30,7 @@ AppSettingsPage({
     const code = this.get('workoutCode', DEFAULT_CODE)
     const st = this.settings()
     let runs = []
-    try { runs = JSON.parse(this.get('runs', '[]')) } catch (e) {}
+    try { runs = JSON.parse(this.get('runs', '[]')).sort((a, b) => b.start - a.start) } catch (e) {}
     let blocks = null, t = null
     try { blocks = decodeWorkout(code); t = totals(blocks, st) } catch (e) {}
     const lapSec = blocks && blocks.every(b => b.pace === blocks[0].pace) ? Math.round(blocks[0].pace * 0.4) : null
@@ -101,6 +101,7 @@ AppSettingsPage({
         h('Cues'),
         ...segment('Buzz into every', 'cueEvery', [['100 m', 100], ['200 m', 200], ['400 m', 400]]),
         ...segment('Countdown', 'countLen', [['5-4-3-2-1', 5], ['3-2-1', 3]]),
+        ...segment('A rep ends', 'repEnd', [['When I press Lap', 'lap'], ['At the target time', 'auto']]),
         ...segment('After a rest', 'restMode', [['Start the rep', 'auto'], ['Wait for Lap', 'manual']]),
         ...segment('Get-ready time (when warm-up is off)', 'leadIn', [['10 s', 10], ['20 s', 20], ['30 s', 30]]),
       ]),
@@ -134,9 +135,9 @@ AppSettingsPage({
       card([
         h('On the watch'),
         note('Top button: start (it waits for a GPS lock; press twice to go without), pause and resume. Hold it to end the session.'),
-        note('Bottom button (Lap): warm-up → 3-2-1-GO into rep 1; in a rep, end it now (rest starts); in a rest, skip it; then cool-down, then finish.'),
+        note('Bottom button (Lap): warm-up → 3-2-1-GO into rep 1; in a rep, press it as you cross the line (your real time is saved and the rest starts); in a rest, skip it; then cool-down, then finish.'),
         note('Swipe up or down: heart rate & live pace, and settings (lane, workout, warm-up, cool-down, recording).'),
-        note('Changes here reach the watch the next time Track Pacer Run opens with the phone connected. A workout or lane chosen on the watch is kept until you change that setting here.'),
+        note('Changes here reach the watch the next time Track Pacer Run opens with the phone connected. A workout sent during a session is ready when that session ends. A workout or lane chosen on the watch is kept until you change that setting here.'),
       ], { marginBottom: '0' }),
     ])
   },

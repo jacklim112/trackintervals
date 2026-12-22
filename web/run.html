@@ -199,7 +199,7 @@ function render() {
       <td>${fmt(l.time, isRep ? 1 : 0)}</td>
       <td class="wide">${isRep ? fmt(target, 1) : ''}</td>
       <td class="${diff == null ? '' : Math.abs(diff) <= 1 ? 'good' : 'off'}">${diff == null ? '' : (diff > 0 ? '+' : diff < 0 ? '−' : '±') + Math.abs(diff).toFixed(1)}</td>
-      <td>${l.gpsDist ? Math.round(l.gpsDist) + ' m' : '–'}</td>
+      <td>${l.gpsDist && l.type !== 'rest' && l.type !== 'lead' ? Math.round(l.gpsDist) + ' m' : '–'}</td>
       <td>${per400 ? fmt(per400, 1) : ''}</td>
       <td>${l.avgHr || '–'}</td></tr>`
   }).join('')

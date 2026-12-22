@@ -126,6 +126,39 @@ await check('media buttons control the session', async () => {
   await p2.close()
 })
 
+await check('unlocking the phone does not slow the session clock', async () => {
+  const p3 = await browser.newPage()
+  await p3.goto(url)
+  const lost = await p3.evaluate(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms))
+    const E = TrackPacer.E
+    document.querySelector('#startBtn').click()
+    const t0 = performance.now()
+    for (let i = 0; i < 3; i++) {
+      await wait(200)
+      for (const e = performance.now() + 700; performance.now() < e;); // timers held back, as with the screen off
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    await wait(100)
+    return (performance.now() - t0) / 1000 - E.vt
+  })
+  assert.ok(Math.abs(lost) < 0.15, `lost ${lost.toFixed(2)} s`)
+  await p3.close()
+})
+
+await check('the done screen shows the real time when a rest was skipped', async () => {
+  const p4 = await browser.newPage()
+  await p4.clock.install()
+  await p4.goto(url)
+  await p4.evaluate(() => { document.querySelector('#codeIn').value = '2x50@0:24r5:00'; document.querySelector('#codeApply').click(); document.querySelector('#startBtn').click() })
+  await p4.clock.runFor(10_000 + 3000 + 2000)
+  await p4.evaluate(() => TrackPacer.goNow())
+  await p4.clock.runFor(5000 + 3500)
+  const stats = await p4.$$eval('#doneSummary .v', v => v.map(x => x.textContent))
+  assert.match(stats[2], /^0:1[34]$/, stats.join(' ')) // 3 s rep + 2 s rest + 5 s count + 3 s rep
+  await p4.close()
+})
+
 assert.deepEqual(errors, [])
 await browser.close()
 server.close()

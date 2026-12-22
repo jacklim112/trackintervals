@@ -6,7 +6,7 @@ import { BaseSideService, settingsLib } from '@zeppos/zml/base-side'
 import { unpackRun } from '../shared/run-file'
 
 const DEFAULT_CODE = '12x400@2:00r1:00'
-const KEEP = 5
+const KEEP = 10
 const parts = {} // id -> { n, got: [] }
 
 function current() {
@@ -16,23 +16,30 @@ function current() {
 }
 function runs() { try { return JSON.parse(settingsLib.getItem('runs') || '[]') } catch (e) { return [] } }
 
+/* Takes one piece of a run. `saved` is true only once the whole run is stored: the watch
+   keeps its copy until then. This service can be restarted at any time and forget earlier
+   pieces, so an incomplete run is answered with the pieces still `missing`. */
 function addChunk({ id, i, n, data }) {
-  if (typeof id !== 'string' || !(n > 0) || !(i >= 0 && i < n) || typeof data !== 'string') return false
-  const p = parts[id] || (parts[id] = { n, got: [] })
+  if (typeof id !== 'string' || !(n > 0) || !(i >= 0 && i < n) || typeof data !== 'string') return { ok: false }
+  if (runs().some(r => r.id === id)) return { ok: true, saved: true } // sent before, but the answer got lost
+  let p = parts[id]
+  if (!p || p.n !== n) p = parts[id] = { n, got: [] }
   p.got[i] = data
-  let have = 0
-  for (let k = 0; k < p.n; k++) if (typeof p.got[k] === 'string') have++
-  if (have === p.n) {
-    const packed = p.got.join('')
-    delete parts[id]
-    let meta = {}
-    try { meta = unpackRun(packed) } catch (e) { return false } // damaged: the watch keeps it and can send again
-    const start = meta.start || Number(id)
-    const list = runs().filter(r => r.start !== start)
-    list.unshift({ id, start, code: meta.code || '', packed })
-    settingsLib.setItem('runs', JSON.stringify(list.slice(0, KEEP)))
+  const missing = []
+  for (let k = 0; k < n; k++) if (typeof p.got[k] !== 'string') missing.push(k)
+  if (missing.length) return { ok: true, saved: false, missing }
+  const packed = p.got.join('')
+  delete parts[id]
+  const meta = unpackRun(packed) // throws when damaged: the watch keeps it and can send again
+  const start = meta.start || Number(id)
+  const list = runs().filter(r => r.start !== start)
+  list.unshift({ id, start, code: meta.code || '', packed })
+  // storage may be limited: drop the oldest runs before giving up on the new one
+  for (let keep = Math.min(KEEP, list.length); keep >= 1; keep--) {
+    const json = JSON.stringify(list.slice(0, keep))
+    try { settingsLib.setItem('runs', json); if (settingsLib.getItem('runs') === json) return { ok: true, saved: true } } catch (e) {}
   }
-  return true
+  return { ok: false }
 }
 
 AppSideService(
@@ -41,9 +48,9 @@ AppSideService(
     onRequest(req, res) {
       if (req.method === 'GET_WORKOUT') res(null, current())
       else if (req.method === 'RUN_CHUNK') {
-        let ok = false
-        try { ok = addChunk(req.params || {}) } catch (e) {}
-        res(null, { ok })
+        let r = { ok: false }
+        try { r = addChunk(req.params || {}) } catch (e) {}
+        res(null, r)
       } else res('unknown method')
     },
     onSettingsChange({ key }) {

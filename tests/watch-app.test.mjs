@@ -10,7 +10,7 @@ import { build } from 'esbuild'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
-import { unpackRun, lapStats, snapToTrack, laneLap } from '../core/run-file.js'
+import { packRun, unpackRun, lapStats, snapToTrack, laneLap } from '../core/run-file.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const mocks = join(root, 'tests/zepp-mocks/index.js')
@@ -63,6 +63,7 @@ function lane2(d) {
 }
 
 async function boot({ settings = {}, code = '2x400@2:00r1:00', phone = true, carry, gpsLock = true } = {}) {
+  settings = { repEnd: 'auto', ...settings } // most tests let reps end at their target; repEnd: undefined = the app's default (Lap)
   const clock = { now: carry ? carry.clock.now : 1_700_000_000_000 }
   const page = await load(join(APP, 'page/index.js'), clock)
   const side = await load(join(APP, 'app-side/index.js'), clock)
@@ -196,7 +197,7 @@ test('full session: warm-up, 3-2-1-GO, reps, skipped rest, cool-down, run sent t
   assert.ok(Math.abs(rest.t1 - rest.t0 - 20) < 1.5, `rest ${rest.t1 - rest.t0} s (skipped at ~20 s)`)
   const restPts = run.pts.filter(p => p[0] > rest.t0 + 1 && p[0] < rest.t1 - 1)
   assert.ok(restPts.length > 10 && restPts.every(p => p[1] == null && p[3] > 0), `rest: heart rate, no position ${JSON.stringify(restPts.slice(0, 4))}`)
-  const warm = run.pts.filter(p => p[0] >= 31 && p[0] <= 39)
+  const warm = run.pts.filter(p => p[0] >= 32 && p[0] <= 39)
   assert.ok(warm.every(p => p[1] == null), 'paused warm-up: no position')
   const reps = lapStats(snapToTrack(run, 2)).filter(l => l.type === 'rep')
   for (const l of reps) {
@@ -206,7 +207,7 @@ test('full session: warm-up, 3-2-1-GO, reps, skipped rest, cool-down, run sent t
   }
   assert.ok(Math.abs(laneLap(2) - LAP2) < 0.01)
   // the watch no longer has a run waiting to send
-  assert.equal(w.sim.storage.get('pendingSend'), '')
+  assert.deepEqual(JSON.parse(w.sim.storage.get('unsent')), [])
 })
 
 test('pausing a rep with the top button stops the pacer and the recording; hold top ends', async () => {
@@ -229,7 +230,7 @@ test('pausing a rep with the top button stops the pacer and the recording; hold 
   assert.equal(w.page.state.phase, 'done')
 })
 
-test('phone out of reach: the run waits on the watch and SEND AGAIN delivers it', async () => {
+test('phone out of reach: the run waits on the watch and the top button sends it again', async () => {
   const w = await boot({ settings: { warmup: false, cooldown: false }, code: '1x200@1:00', phone: false })
   w.gpsFn = now => lane2(now / 1000 * 3.3)
   w.press('SELECT')
@@ -237,13 +238,15 @@ test('phone out of reach: the run waits on the watch and SEND AGAIN delivers it'
   assert.equal(w.page.state.phase, 'done')
   await flush()
   assert.match(w.text('phase'), /Phone not reached/)
-  assert.equal(w.page.state.w.start.text, 'SEND AGAIN')
-  assert.equal(w.sim.storage.get('pendingSend'), '1')
+  assert.equal(w.page.state.w.btnL.text, 'Send')
+  assert.equal(JSON.parse(w.sim.storage.get('unsent')).length, 1)
   w.phoneOn = true
   w.press('SELECT')
   await flush()
   assert.match(w.text('phase'), /On your phone/)
   assert.equal(JSON.parse(w.sideSim.settings.get('runs')).length, 1)
+  assert.deepEqual(JSON.parse(w.sim.storage.get('unsent')), [])
+  assert.ok(![...w.sim.files.keys()].some(f => f.startsWith('run-')), 'removed from the watch once stored')
 })
 
 test('long runs go in several chunks and arrive whole', async () => {
@@ -504,8 +507,8 @@ test('lap during a rep ends it now and starts the rest; on the last rep, the coo
   const t = w.clock.now
   w.press('SHORTCUT')
   assert.equal(w.page.state.runner.current().type, 'rest')
-  assert.equal(w.text('phase'), 'Rep ended at 1:30')
-  w.run(3000)
+  assert.equal(w.text('phase'), 'Rep 1: 1:30.0 (−30.0 s)')
+  w.run(4500)
   assert.match(w.text('phase'), /REST/)
   const lap = w.page.state.laps.find(l => l.type === 'rep')
   assert.ok(Math.abs(lap.t1 - lap.t0 - 90) < 0.5, `rep lap ${lap.t1 - lap.t0}s`)
@@ -575,4 +578,182 @@ test('pips on the ring mark every 100 m of the rep; the next one is big, amber i
   w.run(90_000) // into the rest
   assert.equal(w.page.state.runner.current().type, 'rest')
   assert.equal(pips().length, 0)
+})
+
+/* ---------- runs must never get lost ---------- */
+const phoneRuns = w => JSON.parse(w.sideSim.settings.get('runs') || '[]').map(r => unpackRun(r.packed))
+const SHORT = { warmup: false, cooldown: false }
+
+test('phone away for two sessions: both runs reach it later', async () => {
+  const w = await boot({ settings: SHORT, phone: false })
+  w.press('SELECT'); w.run(40_000); w.press('SELECT', 'long'); await flush()
+  const first = w.page.state.t0
+  assert.match(w.text('phase'), /saved on watch/)
+  assert.equal(w.page.state.w.btnR.text, 'New')
+  w.press('SHORTCUT') // bottom button: a new session without the phone
+  assert.equal(w.page.state.phase, 'idle')
+  w.gpsFn = () => lane2(0)
+  w.run(5000)
+  w.press('SELECT'); w.run(30_000); w.press('SELECT', 'long'); await flush()
+  const second = w.page.state.t0
+  w.page.onDestroy()
+  // the phone is near when the app is opened again: both are sent without a press
+  const w2 = await boot({ settings: SHORT, carry: w })
+  assert.deepEqual(phoneRuns(w2).map(r => r.start).sort(), [first, second])
+  assert.deepEqual(JSON.parse(w2.sim.storage.get('unsent')), [])
+})
+
+test('phone service restarted in the middle of a transfer: the lost pieces are sent again', async () => {
+  const w = await boot({ settings: SHORT, code: '12x400@2:00r1:00' })
+  let k = 0
+  w.gpsFn = () => { k++; return toLatLon(Math.sin(k * 7) * 90, Math.cos(k * 3) * 60) }
+  w.press('SELECT'); w.run(10_000 + 900_000, 100)
+  const old = w.sim.onRequest
+  let n = 0, side2 = null
+  w.sim.onRequest = req => {
+    if (req.method !== 'RUN_CHUNK' || ++n <= 2) return old(req)
+    return new Promise((ok, bad) => side2.def.onRequest(JSON.parse(JSON.stringify(req)), (e, d) => (e ? bad(new Error(e)) : ok(d))))
+  }
+  side2 = await load(join(APP, 'app-side/index.js'), w.clock)
+  side2.sim.settings = w.sideSim.settings; side2.def.onInit()
+  w.press('SELECT', 'long')
+  for (let i = 0; i < 5; i++) await flush()
+  assert.ok(n > 4, `${n} chunks sent`)
+  assert.match(w.text('phase'), /On your phone/)
+  assert.equal(phoneRuns(w).length, 1)
+  assert.equal(phoneRuns(w)[0].pts.length, w.page.state.pts.length)
+})
+
+test('a phone that cannot store the run is never reported as success', async () => {
+  const w = await boot({ settings: SHORT })
+  w.sideSim.settings.set = () => { throw new Error('storage full') }
+  w.press('SELECT'); w.run(30_000); w.press('SELECT', 'long'); await flush()
+  assert.match(w.text('phase'), /saved on watch/)
+  assert.equal(JSON.parse(w.sim.storage.get('unsent')).length, 1)
+})
+
+test('reopened hours later: the unfinished run is kept and sent, not dropped', async () => {
+  const w = await boot({ settings: SHORT })
+  w.gpsFn = now => lane2(now / 1000 * 3.3)
+  w.press('SELECT'); w.run(100_000)
+  const start = w.page.state.t0
+  w.page.onDestroy()
+  w.clock.now += 5 * 3600e3
+  const w2 = await boot({ settings: SHORT, carry: w })
+  assert.equal(w2.page.state.phase, 'idle')
+  const [run] = phoneRuns(w2)
+  assert.equal(run.start, start)
+  assert.equal(run.laps[run.laps.length - 1].t1, 100, 'ends when the app was closed')
+  assert.ok(run.pts.length >= 99)
+})
+
+test('a run left waiting by version 0.5.7 is still sent after the update', async () => {
+  const w = await boot({ settings: SHORT })
+  w.page.onDestroy()
+  w.sim.files.set('lastrun.txt', packRun({ v: 1, start: 1_690_000_000_000, code: '1x400@2:00', laps: [{ type: 'rep', n: 1, of: 1, dist: 400, pace: 300, t0: 0, t1: 120 }], pts: [[0, 1.3, 103.8, 120]] }))
+  w.sim.storage.set('pendingSend', '1')
+  const w2 = await boot({ settings: SHORT, carry: w })
+  assert.deepEqual(phoneRuns(w2).map(r => r.start), [1_690_000_000_000])
+})
+
+/* ---------- real rep times and distances ---------- */
+test('by default a rep runs until Lap, so a slow rep is recorded as slow and gets its full rest', async () => {
+  const w = await boot({ settings: { ...SHORT, repEnd: undefined } })
+  w.press('SELECT')
+  const go = w.clock.now + 10_000
+  w.gpsFn = now => lane2(Math.max(0, now - go) / 1000 * LAP2 / 126) // 2:06 laps against a 2:00 target
+  w.run(10_000 + 123_100)
+  assert.equal(w.page.state.runner.current().type, 'rep')
+  assert.equal(w.text('phase'), 'LAP at the finish line')
+  assert.equal(w.text('line1'), '+3 s over 2:00')
+  assert.equal(w.page.state.w.btnR.visible, true, 'Lap is on the screen too')
+  w.run(2900)
+  w.press('SHORTCUT')
+  w.gpsFn = () => lane2(0)
+  assert.equal(w.text('phase'), 'Rep 1: 2:06.0 (+6.0 s)')
+  w.run(59_000)
+  assert.equal(w.page.state.runner.current().type, 'rest', 'a full minute of rest from the line')
+  w.run(1100)
+  assert.equal(w.page.state.runner.current().n, 2)
+  w.press('SELECT', 'long'); await flush()
+  const rep = lapStats(phoneRuns(w)[0]).find(l => l.type === 'rep')
+  assert.ok(Math.abs(rep.time - 126) < 0.15, `${rep.time} s`)
+  assert.ok(Math.abs(rep.gpsDist - LAP2) < 1, `${rep.gpsDist.toFixed(1)} m`)
+})
+
+test('"Reps end" can be switched to Auto on the watch, also during a rep', async () => {
+  const w = await boot({ settings: { ...SHORT, repEnd: undefined } })
+  w.press('SELECT'); w.run(10_000 + 125_000)
+  assert.equal(w.page.state.runner.current().type, 'rep')
+  w.swipe('down'); w.tap('Reps end: Lap'); w.run(200)
+  assert.equal(w.page.state.runner.current().type, 'rest')
+})
+
+test('app closed while a rep is past its target: still waiting for Lap when reopened', async () => {
+  const settings = { ...SHORT, repEnd: undefined }
+  const w = await boot({ settings })
+  w.press('SELECT'); w.run(10_000 + 122_000)
+  w.page.onDestroy(); w.clock.now += 4000
+  const w2 = await boot({ settings, carry: w })
+  w2.run(200)
+  assert.equal(w2.page.state.runner.current().type, 'rep')
+  w2.press('SHORTCUT')
+  assert.match(w2.text('phase'), /^Rep 1: 2:06\.2/)
+})
+
+test('rep distance is measured to the line, whatever the GPS timing', async () => {
+  for (const late of [0, 150, 400, 650, 900]) {
+    const w = await boot({ settings: SHORT, code: '3x400@2:00r1:00' })
+    w.run(1000 + late) // shifts the start against the once-a-second fixes
+    w.press('SELECT')
+    const go = w.clock.now + 10_000
+    w.gpsFn = now => { const t = (now - go) / 1000, k = Math.floor(t / 180), x = t - k * 180; return lane2(t < 0 ? 0 : Math.min(120, x) * LAP2 / 120) }
+    w.run(10_000 + 2 * 180_000 + 5000)
+    w.press('SELECT', 'long'); await flush()
+    const reps = lapStats(phoneRuns(w)[0]).filter(l => l.type === 'rep').slice(0, 2)
+    for (const l of reps) assert.ok(Math.abs(l.gpsDist - LAP2) < 1, `start +${late} ms: ${l.gpsDist.toFixed(1)} of ${LAP2.toFixed(1)} m`)
+  }
+})
+
+/* ---------- phone sync and battery ---------- */
+test('a workout and lane sent from the phone during a session are used after it', async () => {
+  const w = await boot({ settings: { ...SHORT, lane: 2 } })
+  w.press('SELECT'); w.run(12_000)
+  w.page.onCall({ method: 'WORKOUT', params: { code: '6x800@2:00r2:00', settings: { ...SHORT, repEnd: 'auto', lane: 4 } } })
+  assert.equal(w.page.state.code, '2x400@2:00r1:00', 'not during the session')
+  assert.equal(w.page.lane(), 2)
+  w.press('SELECT', 'long'); await flush()
+  assert.equal(phoneRuns(w)[0].code, '2x400@2:00r1:00', 'the run keeps the workout it was')
+  w.press('SELECT')
+  assert.equal(w.text('big'), '6 × 800')
+  assert.equal(w.page.lane(), 4)
+})
+
+test('left open: after 10 minutes without a touch the screen and GPS go off; a touch brings them back', async () => {
+  const w = await boot({ settings: SHORT })
+  w.run(9 * 60_000, 500)
+  assert.ok(w.sim.screen.bright > 1e9 && w.sim.screen.gpsOn)
+  w.run(2 * 60_000, 500)
+  assert.equal(w.sim.screen.bright, null)
+  assert.equal(w.sim.screen.gpsOn, false)
+  w.swipe('down')
+  assert.ok(w.sim.screen.bright > 1e9 && w.sim.screen.gpsOn)
+  // a session never sleeps
+  w.swipe('up'); w.press('SELECT'); w.press('SELECT')
+  w.press('SELECT') // pause
+  w.run(15 * 60_000, 500)
+  assert.ok(w.page.active())
+  assert.ok(w.sim.screen.bright > 1e9)
+})
+
+test('walked away after the last rep: the session ends by itself where the intervals ended', async () => {
+  const w = await boot({ settings: { warmup: false } })
+  w.press('SELECT')
+  w.run(10_000 + 300_000 + 500)
+  assert.equal(w.page.state.phase, 'cdPrompt')
+  w.run(11 * 60_000, 500); await flush()
+  assert.equal(w.page.state.phase, 'done')
+  const [run] = phoneRuns(w), last = run.laps[run.laps.length - 1]
+  assert.equal(last.type, 'rep')
+  assert.ok(Math.abs(last.t1 - 310) < 0.3 && run.pts[run.pts.length - 1][0] <= 313, `${last.t1}`)
 })

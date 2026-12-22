@@ -915,9 +915,11 @@ function stopEngine() {
 function finishSession() {
   stopEngine();
   const t = totals(plan, S);
+  // what really happened: skipped and extended rests change the segments' lengths (pauses don't count)
+  const took = E.segs.reduce((a, s) => a + (s.type === 'lead' ? 0 : s.dur), 0);
   $('#runView').hidden = true; $('#doneView').hidden = false;
   $('#doneTitle').textContent = `${t.reps} reps done.`;
-  $('#doneSummary').innerHTML = statsHTML([[(t.dist / 1000).toFixed(2), 'km run'], [fmt(t.run), 'on pace'], [fmt(t.total - S.leadIn), 'total time']]) ;
+  $('#doneSummary').innerHTML = statsHTML([[(t.dist / 1000).toFixed(2), 'km run'], [fmt(t.run), 'on pace'], [fmt(took), 'total time']]);
   $('#doneSummary').classList.add('summary');
   window.scrollTo(0, 0);
 }
@@ -984,7 +986,7 @@ async function lockScreen() {
   } catch (e) { pill.textContent = 'Keep screen on'; pill.classList.remove('on'); }
 }
 function releaseScreen() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && E.running) { lockScreen(); E.last = performance.now() - 0; } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && E.running) { lockScreen(); tick(); } }); // tick() counts the time since the last (throttled) timer
 
 /* ================= run view rendering ================= */
 const tenthHTML = (sec) => { const s = fmt(sec, 1); const i = s.lastIndexOf('.'); return `${s.slice(0, i)}<span class="tenth">${s.slice(i)}</span>`; };
