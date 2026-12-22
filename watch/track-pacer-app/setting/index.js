@@ -4,6 +4,7 @@
    Built from buttons and toggles: the Zepp app's Select fields show no value until opened. */
 import { decodeWorkout, encodeWorkout, totals, fmt } from '../shared/pacer-core'
 import { PRESETS, presetBlocks, presetTitle } from '../shared/presets'
+import { packHistory, sessionKind, sessionStats, levelDist } from '../shared/run-file'
 
 const DEFAULT_CODE = '12x400@2:00r1:00'
 const DEFAULTS = { cueEvery: 100, countLen: 5, restMode: 'auto', repEnd: 'lap', leadIn: 10, lane: 1 }
@@ -31,6 +32,20 @@ AppSettingsPage({
     const st = this.settings()
     let runs = []
     try { runs = JSON.parse(this.get('runs', '[]')).sort((a, b) => b.start - a.start) } catch (e) {}
+    let history = []
+    try { history = JSON.parse(this.get('history', '[]')).filter(x => x && x.r && x.r.length) } catch (e) {}
+    // a run opens with its earlier sessions of the same kind, so the page can compare them
+    const runLink = r => {
+      const own = history.find(x => x.s === r.start)
+      const like = own ? history.filter(x => sessionKind(x) === sessionKind(own)).slice(0, 20) : []
+      return `${SITE}#r=${r.packed}${like.length > 1 ? `&h=${packHistory(like)}` : ''}`
+    }
+    const result = r => {
+      const own = history.find(x => x.s === r.start)
+      if (!own) return ''
+      const a = sessionStats(own)
+      return `${a.reps} rep${a.reps > 1 ? 's' : ''} · on average ${a.off < 0.05 ? 'exactly on target' : `${a.off.toFixed(1)} s off target`}${a.hr ? ` · ${a.hr} bpm` : ''}`
+    }
     let blocks = null, t = null
     try { blocks = decodeWorkout(code); t = totals(blocks, st) } catch (e) {}
     const lapSec = blocks && blocks.every(b => b.pace === blocks[0].pace) ? Math.round(blocks[0].pace * 0.4) : null
@@ -111,31 +126,44 @@ AppSettingsPage({
         toggle('Warm-up first (Lap button starts rep 1)', 'warmup'),
         toggle('Cool-down after the last rep', 'cooldown'),
         toggle('Record GPS + heart rate', 'record'),
-        label('Starting lane'),
-        row([1, 2, 3, 4, 5, 6, 7, 8].map(n => chip(String(n), st.lane === n, () => this.setSetting('lane', n), { minWidth: '36px', padding: '0', margin: '0 4px 6px 0' }))),
-        note('Change the lane on the watch at any time (swipe to Settings). Each part of the run is drawn in the lane set at the time, like the watch\'s Track Run.'),
+      ]),
+
+      card([
+        h('Your lanes'),
+        ...[['Reps', 'lane'], ['Warm-up', 'laneWarm'], ['Cool-down', 'laneCool']].flatMap(([name, key]) => [
+          label(name),
+          row([1, 2, 3, 4, 5, 6, 7, 8].map(n => chip(String(n), (st[key] || st.lane) === n, () => this.setSetting(key, n), { minWidth: '36px', padding: '0', margin: '0 4px 6px 0' }))),
+        ]),
+        note('The watch switches lane by itself: warm-up lane, then the reps, then cool-down. You can still change it on the watch (Settings page).'),
+        note(`Countdowns and 100 m marks are always timed for lane 1, for the runners you pace.${st.lane > 1 && lapSec ? ` To stay level from the same start line, you run ${Math.round(levelDist(400, st.lane))} m in lane ${st.lane} while they run 400 m: ${fmt(lapSec * 400 / levelDist(400, st.lane), 1)} per 400 m for their ${fmt(lapSec)}.` : ''}`),
       ]),
 
       card([
         h('Your runs'),
         ...(runs.length
-          ? runs.map(r => Link({ source: `${SITE}#r=${r.packed}` }, [
+          ? runs.map(r => Link({ source: runLink(r) }, [
             View({ style: { display: 'flex', flexDirection: 'row', alignItems: 'center', padding: '12px 0', borderBottom: `1px solid ${K.soft}` } }, [
               View({ style: { flex: '1' } }, [
                 Text({ bold: true, style: { fontSize: '15px', color: K.ink } }, when(r.start)),
                 View({}, [Text({ style: { fontSize: '13px', color: K.dim, fontFamily: 'monospace' } }, r.code || 'run')]),
-              ]),
+                result(r) ? View({}, [Text({ style: { fontSize: '13px', color: K.dim } }, result(r))]) : null,
+              ].filter(Boolean)),
               Text({ bold: true, style: { fontSize: '15px', color: K.teal } }, 'Open ›'),
             ]),
           ]))
           : [note('No runs yet. Finish a session with recording on and keep the phone near the watch; it appears here.')]),
+        ...(history.length > 1 ? [Link({ source: `${SITE}#h=${packHistory(history)}` }, [
+          View({ style: { padding: '14px 0 4px' } }, [Text({ bold: true, style: { fontSize: '15px', color: K.teal } }, `Compare all ${history.length} sessions ›`)]),
+        ])] : []),
+        note('The last 10 runs keep their GPS trace; the rep times of the last 100 sessions are kept for comparing.'),
         note('Opens in your browser: laps against targets, the trace on your lanes, and a .tcx file for strava.com/upload.'),
       ]),
 
       card([
         h('On the watch'),
         note('Top button: start (it waits for a GPS lock; press twice to go without), pause and resume. Hold it to end the session.'),
-        note('Bottom button (Lap): warm-up → 3-2-1-GO into rep 1; in a rep, press it as you cross the line (your real time is saved and the rest starts); in a rest, skip it; then cool-down, then finish.'),
+        note('Bottom button (Lap): warm-up → 3-2-1-GO into rep 1; in a rep, press it as you cross the line (your real time is saved and the rest starts); in a rest, skip it; then cool-down, then finish. Pressed by accident? Hold it within 10 s to undo.'),
+        note('In a rest, the screen has Pause, +15 s and Go. After the session, swipe up to see every rep: time, difference from the target and heart rate.'),
         note('Swipe up or down: heart rate & live pace, and settings (lane, workout, warm-up, cool-down, recording).'),
         note('Changes here reach the watch the next time Track Pacer Run opens with the phone connected. A workout sent during a session is ready when that session ends. A workout or lane chosen on the watch is kept until you change that setting here.'),
       ], { marginBottom: '0' }),

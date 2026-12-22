@@ -188,6 +188,15 @@ ${body}
 export const TRACK = { straight: 84.39, kerb: 36.5, laneWidth: 1.22 }
 export const laneRadius = lane => TRACK.kerb + (lane <= 1 ? 0.3 : (lane - 1) * TRACK.laneWidth + 0.2)
 export const laneLap = lane => 2 * TRACK.straight + 2 * Math.PI * laneRadius(lane)
+/* Pacing others: how far you run in `lane` to stay level with a lane 1 runner over a rep of
+   `dist` metres that ends on the finish line. Only the bends are longer (400 m = 407 m in
+   lane 2; 200 m = 203.5 m, as it has one bend). */
+export function levelDist(dist, lane) {
+  const bend = Math.PI * laneRadius(1), str = TRACK.straight, laps = Math.floor(dist / 400), rest = dist % 400
+  const part = (from, len) => Math.max(0, Math.min(len, rest - from)) // walking back from the finish: home straight, bend, back straight, bend
+  const bends = laps * 2 * bend + part(str, bend) + part(2 * str + bend, bend)
+  return dist + bends * (laneRadius(lane) / laneRadius(1) - 1)
+}
 
 const EARTH = 6371008.8, RAD = Math.PI / 180
 function projection(points) {
@@ -284,4 +293,29 @@ export function snapToTrack(run, lane = null, fit = fitTrack(run)) {
     return [p[0], Math.round(lat * 1e6) / 1e6, Math.round(lon * 1e6) / 1e6, p[3]]
   })
   return { ...run, pts, snapped: { lane: lane != null ? lane : 'watch', moved, rms: fit.rms } }
+}
+
+/* ---------- history: a few hundred characters per session, to compare many of them ---------- */
+/* { s: start ms, c: workout code, r: [[metres, target s, time s, average heart rate or 0], …] } */
+export function summarize(run) {
+  const r1 = x => Math.round(x * 10) / 10
+  return { s: run.start, c: run.code || '', r: lapStats(run).filter(l => l.type === 'rep').map(l => [l.dist, r1(l.dist * l.pace / 1000), r1(l.time), l.avgHr || 0]) }
+}
+/* Sessions with the same rep distances in the same order compare with each other, whatever
+   the pace or number of repeats: '400' for 10 x 400 and 12 x 400. */
+export const sessionKind = sum => sum.r.map(x => x[0]).filter((d, i, a) => i === 0 || d !== a[i - 1]).join('-')
+/* Averages of one session: seconds from target (+ = slower), how far off either way, heart rate.
+   Reps cut short (under 85% of the target time) don't count, unless all were. */
+export function sessionStats(sum) {
+  const full = sum.r.filter(x => x[2] >= x[1] * 0.85), r = full.length ? full : sum.r
+  const n = r.length, avg = f => (n ? r.reduce((a, x) => a + f(x), 0) / n : null)
+  const hr = r.filter(x => x[3] > 0)
+  return { reps: n, time: avg(x => x[2]), target: avg(x => x[1]), diff: avg(x => x[2] - x[1]), off: avg(x => Math.abs(x[2] - x[1])), hr: hr.length ? Math.round(hr.reduce((a, x) => a + x[3], 0) / hr.length) : null }
+}
+const ascii = s => { const b = []; for (let i = 0; i < s.length; i++) b.push(s.charCodeAt(i) & 127); return b }
+export const packHistory = list => bytesToB64(ascii(JSON.stringify(list)))
+export function unpackHistory(str) {
+  const list = JSON.parse(b64ToBytes(str).map(b => String.fromCharCode(b)).join(''))
+  if (!Array.isArray(list)) throw new Error('not a history')
+  return list.filter(x => x && x.s > 0 && Array.isArray(x.r))
 }

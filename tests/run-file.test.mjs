@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { packRun, unpackRun, runToTCX, lapStats, haversine, bytesToB64, b64ToBytes, fitTrack, snapToTrack, laneLap, laneRadius, laneAt } from '../core/run-file.js'
+import { packRun, unpackRun, runToTCX, lapStats, haversine, bytesToB64, b64ToBytes, fitTrack, snapToTrack, laneLap, laneRadius, laneAt, levelDist, summarize, sessionKind, sessionStats, packHistory, unpackHistory } from '../core/run-file.js'
 
 // A lap of a 400 m track near a real stadium, sampled at 1 Hz, 2:00 per lap.
 const C = [1.3048, 103.7732], STR = 84.39, R = (400 - 2 * STR) / (2 * Math.PI)
@@ -180,4 +180,27 @@ test('lanes changed on the watch: each part snaps to the lane set at the time', 
   // without a lane list, the run's lane (or 1) is used
   assert.equal(laneAt({ lane: 5 }, 100), 5)
   assert.equal(laneAt({}, 100), 1)
+})
+
+/* ---------- pacing from an outer lane ---------- */
+test('staying level with lane 1: only the bends are longer', () => {
+  assert.equal(levelDist(400, 1), 400)
+  assert.ok(Math.abs(levelDist(400, 2) - laneLap(2)) < 0.01)
+  assert.ok(Math.abs(levelDist(1200, 8) - 3 * laneLap(8)) < 0.01)
+  assert.ok(Math.abs(levelDist(200, 2) - 200 - (laneLap(2) - 400) / 2) < 0.01, '200 m has one bend')
+  assert.ok(levelDist(100, 2) - 100 < 1, '100 m is nearly all home straight')
+  for (let d = 10; d < 900; d += 10) assert.ok(levelDist(d, 3) - levelDist(d - 10, 3) >= 10 - 1e-9)
+})
+
+test('history: a session shrinks to its rep times and compares with its own kind', () => {
+  const s = summarize(sampleRun())
+  assert.equal(JSON.stringify(s.r), JSON.stringify([[400, 120, 120, 153], [400, 120, 120, 160]]))
+  assert.equal(sessionKind(s), '400')
+  assert.equal(sessionKind({ r: [[400], [800], [1200], [1200], [800], [400]] }), '400-800-1200-800-400')
+  const a = sessionStats({ r: [[400, 120, 122, 150], [400, 120, 119, 0], [400, 120, 60, 170]] })
+  assert.equal([a.reps, a.diff, a.off, a.hr].join(), '2,0.5,1.5,150', 'the rep cut short is left out')
+  const list = Array.from({ length: 100 }, (_, i) => ({ ...s, s: s.s + i }))
+  assert.deepEqual(unpackHistory(packHistory(list)), list)
+  assert.ok(packHistory(list).length < 12_000)
+  assert.throws(() => unpackHistory('AAAA'))
 })

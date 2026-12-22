@@ -317,16 +317,19 @@ export function createRunner(blocks, settings = {}) {
 
   /* Save / restore progress (e.g. if the watch closes the app mid-session). Time keeps
      running while closed: the next tick catches up, flagging missed cues as stale. */
+  const plain = s => s.events.map(e => ({ t: e.t, kind: e.kind, k: e.k, d: e.d, done: !!e.done }))
   R.save = () => ({
     i: R.i, vt: R.vt, last: R.last, paused: R.paused, done: R.done, running: R.running,
     durs: segs.map(s => s.dur),
-    forced: [...R.forced].map(s => ({ i: segs.indexOf(s), events: s.events.map(e => ({ t: e.t, kind: e.kind, k: e.k, d: e.d, done: !!e.done })) })),
+    forced: [...R.forced].map(s => ({ i: segs.indexOf(s), events: plain(s) })),
+    cur: segs[R.i] && !R.forced.has(segs[R.i]) ? plain(segs[R.i]) : null, // its cues moved if the rest was made longer
   })
   R.load = snap => {
     Object.assign(R, { i: snap.i, vt: snap.vt, last: snap.last, paused: snap.paused, done: snap.done, running: snap.running })
     snap.durs.forEach((d, i) => { if (segs[i]) segs[i].dur = d })
     R.forced = new Set()
     for (const f of snap.forced || []) { const s = segs[f.i]; if (s) { s.events = f.events; R.forced.add(s) } }
+    if (snap.cur && segs[R.i]) segs[R.i].events = snap.cur
     segs.forEach((s, i) => { if (!R.forced.has(s)) for (const e of s.events) e.done = i < R.i || (i === R.i && e.t <= R.vt + EPS) })
     return R
   }

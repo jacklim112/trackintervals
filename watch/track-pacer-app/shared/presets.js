@@ -17,8 +17,10 @@ export const PRESETS = [
   { id: 'cutdown', name: 'Cut-down 800s', detail: '2 each at pace, −2 s, −4 s per 400', build: l => [block(2, 800, l), block(2, 800, l - 2), block(2, 800, l - 4)] },
 ]
 export const presetById = id => PRESETS.find(p => p.id === id) || PRESETS[0]
-export function presetBlocks(p, lapSec = 120, reps) {
-  if (p.build) return p.build(lapSec)
-  return [block(Math.max(1, reps || p.reps), p.dist, lapSec)]
+/* restAdj = seconds added to (or taken off) every rest of the session. */
+export function presetBlocks(p, lapSec = 120, reps, restAdj = 0) {
+  const blocks = p.build ? p.build(lapSec) : [block(Math.max(1, reps || p.reps), p.dist, lapSec)]
+  const adj = r => Math.max(0, Math.min(1800, r + restAdj))
+  return blocks.map(b => ({ ...b, rest: adj(b.rest), restAfter: adj(b.restAfter) }))
 }
 export const presetTitle = (p, reps) => (p.build ? p.name : `${Math.max(1, reps || p.reps)} × ${p.dist}`)

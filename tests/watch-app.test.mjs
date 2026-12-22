@@ -237,7 +237,7 @@ test('phone out of reach: the run waits on the watch and the top button sends it
   w.run(10_000 + 61_000)
   assert.equal(w.page.state.phase, 'done')
   await flush()
-  assert.match(w.text('phase'), /Phone not reached/)
+  assert.match(w.text('phase'), /No phone · saved on watch/)
   assert.equal(w.page.state.w.btnL.text, 'Send')
   assert.equal(JSON.parse(w.sim.storage.get('unsent')).length, 1)
   w.phoneOn = true
@@ -352,32 +352,39 @@ test('swipe: heart rate and live pace page, then settings', async () => {
 })
 
 test('lane changed on the watch mid-session: logged with its time and sent with the run', async () => {
-  const w = await boot({ settings: { lane: 8, cooldown: true } })
+  const w = await boot({ settings: { lane: 8, laneWarm: 8, laneCool: 1, cooldown: true } })
   w.gpsFn = now => lane2(now / 1000 * 3.3)
   w.press('SELECT') // warm-up in lane 8
   w.run(60_000)
   w.swipe('down') // settings
-  assert.equal(w.text('cLane'), 'Lane 8')
+  assert.equal(w.text('cLane'), 'Warm-up 8')
+  w.tap('Warm-up 8') // choose the reps' lane ahead of time
+  assert.equal(w.text('cLane'), 'Reps 8')
   for (let i = 0; i < 6; i++) w.tap('−')
-  assert.equal(w.text('cLane'), 'Lane 2')
+  assert.equal(w.text('cLane'), 'Reps 2')
+  assert.equal(w.page.lane(), 8, 'still in the warm-up lane')
   w.swipe('up') // back to the pacer
   w.press('SHORTCUT') // 3-2-1-GO into rep 1
   w.run(3000 + 120_000 + 60_000 + 120_000 + 500)
   assert.equal(w.page.state.phase, 'cdPrompt')
   assert.equal(w.press('SELECT'), true)
   assert.equal(w.page.state.phase, 'cdPrompt', 'top button does not end or skip here')
+  w.press('SHORTCUT') // cool-down, starts in lane 1
+  assert.equal(w.page.lane(), 1)
+  w.run(20_000)
   w.swipe('down')
-  for (let i = 0; i < 6; i++) w.tap('+')
+  assert.equal(w.text('cLane'), 'Cool-dn 1')
+  for (let i = 0; i < 7; i++) w.tap('+') // changed while running
   w.swipe('up')
-  w.press('SHORTCUT') // cool-down
-  w.run(30_000)
+  w.run(10_000)
   w.press('SHORTCUT') // finish
   await flush()
   const run = unpackRun(JSON.parse(w.sideSim.settings.get('runs'))[0].packed)
-  assert.deepEqual(run.lanes.map(l => l[1]), [8, 2, 8])
+  assert.deepEqual(run.lanes.map(l => l[1]), [8, 2, 1, 8])
   assert.ok(Math.abs(run.lanes[1][0] - 60) < 1 && run.lanes[2][0] > 300, `lane times ${JSON.stringify(run.lanes)}`)
-  // the lane stays on the watch for next time
-  assert.equal(JSON.parse(w.sim.storage.get('settings')).lane, 8)
+  // the lanes stay on the watch for next time
+  const kept = JSON.parse(w.sim.storage.get('settings'))
+  assert.equal([kept.laneWarm, kept.lane, kept.laneCool].join(), '8,2,8')
 })
 
 test('workout menu on the watch: pick 800s, change pace and reps, use it', async () => {
@@ -395,7 +402,7 @@ test('workout menu on the watch: pick 800s, change pace and reps, use it', async
   w.tap('+5'); w.tap('−5')
   assert.equal(w.text('pPace'), '2:02 /400')
   w.page.state.w.pRepsM.click_func()
-  assert.equal(w.text('pReps'), '5 reps')
+  assert.equal(w.text('pReps'), '5')
   w.tap('USE')
   assert.equal(w.page.state.view, 'main')
   assert.equal(w.text('big'), '5 × 800')
@@ -677,7 +684,7 @@ test('by default a rep runs until Lap, so a slow rep is recorded as slow and get
   assert.equal(w.page.state.runner.current().n, 2)
   w.press('SELECT', 'long'); await flush()
   const rep = lapStats(phoneRuns(w)[0]).find(l => l.type === 'rep')
-  assert.ok(Math.abs(rep.time - 126) < 0.15, `${rep.time} s`)
+  assert.equal(rep.time, 126)
   assert.ok(Math.abs(rep.gpsDist - LAP2) < 1, `${rep.gpsDist.toFixed(1)} m`)
 })
 
@@ -756,4 +763,174 @@ test('walked away after the last rep: the session ends by itself where the inter
   const [run] = phoneRuns(w), last = run.laps[run.laps.length - 1]
   assert.equal(last.type, 'rep')
   assert.ok(Math.abs(last.t1 - 310) < 0.3 && run.pts[run.pts.length - 1][0] <= 313, `${last.t1}`)
+})
+
+/* ---------- 0.6: pacing from an outer lane, lanes per part, undo, rest controls, summary ---------- */
+test('pacing from lane 2: cues stay on lane 1 time; the watch shows your own distance and pace', async () => {
+  const w = await boot({ settings: { ...SHORT, lane: 2, cueEvery: 100 } })
+  w.press('SELECT'); w.run(10_000)
+  const go = w.clock.now
+  w.run(120_500)
+  const kinds = w.buzzKinds(go - 60)
+  // 100 m of lane 1 at 2:00 per 400 m = every 30 s, whatever lane you are in
+  for (const at of [30, 60, 90, 120]) assert.ok(kinds.some(([t]) => Math.abs(t - 60 - at * 1000) <= 100), `buzz at ${at} s`)
+  assert.equal(w.page.state.runner.current().type, 'rest')
+  assert.equal(w.text('line2'), 'Lane 2: you run 407 m @ 1:57.9')
+  w.press('SHORTCUT'); w.run(6000)
+  w.swipe('up')
+  assert.match(w.text('sPaceKm'), /aim 1:57\.9 \/400/)
+  w.swipe('up')
+  assert.equal(w.text('cHint'), '407 m a lap · 1:57.9/400')
+})
+
+test('in lane 1 there is nothing to add', async () => {
+  const w = await boot({ settings: { ...SHORT, lane: 1 } })
+  w.press('SELECT'); w.run(10_000 + 121_000)
+  assert.doesNotMatch(w.text('line2'), /you run/)
+})
+
+test('lanes per part: set once, the watch switches by itself', async () => {
+  const w = await boot({ settings: { laneWarm: 8, lane: 2, laneCool: 8 } })
+  assert.match(w.text('line2'), /Lanes 8-2-8/)
+  w.gpsFn = now => lane2(now / 1000 * 3.3)
+  w.press('SELECT'); w.run(60_000)
+  assert.equal(w.page.lane(), 8)
+  w.press('SHORTCUT')
+  assert.equal(w.page.lane(), 2)
+  w.run(3000 + 300_000 + 500)
+  w.press('SHORTCUT'); w.run(30_000)
+  assert.equal(w.page.lane(), 8)
+  w.press('SHORTCUT'); await flush()
+  const [run] = phoneRuns(w)
+  assert.equal(run.lanes.map(l => l[1]).join(), '8,2,8')
+  assert.ok(Math.abs(run.lanes[1][0] - 60) < 0.3 && Math.abs(run.lanes[2][0] - 363.5) < 0.3, JSON.stringify(run.lanes))
+})
+
+test('undo: a rep ended by accident carries on, with no time or distance lost', async () => {
+  const w = await boot({ settings: { ...SHORT, repEnd: undefined } })
+  w.press('SELECT')
+  const go = w.clock.now + 10_000
+  w.gpsFn = now => lane2(Math.max(0, Math.min(120, (now - go) / 1000)) * LAP2 / 120)
+  w.run(10_000 + 50_000)
+  w.press('SHORTCUT') // by accident at 0:50
+  assert.equal(w.page.state.runner.current().type, 'rest')
+  w.run(4200)
+  assert.equal(w.page.state.w.r1.text, 'Undo')
+  w.sim.buzzes.length = 0
+  w.press('SHORTCUT', 'long') // hold Lap
+  assert.equal(w.page.state.runner.current().type, 'rep')
+  assert.equal(w.sim.buzzes.length, 1, `no burst of old cues (${w.sim.buzzes.length})`)
+  assert.equal(w.text('phase'), 'Lap undone')
+  w.run(120_000 - 54_200)
+  w.press('SHORTCUT')
+  w.run(12_000)
+  assert.equal(w.page.state.w.r1.text, 'Pause', 'after 10 s the button is Pause again')
+  w.press('SHORTCUT', 'long')
+  assert.equal(w.text('phase'), 'Nothing to undo')
+  w.press('SELECT', 'long'); await flush()
+  const st = lapStats(phoneRuns(w)[0])
+  assert.equal(st.map(l => l.type).join(), 'lead,rep,rest')
+  assert.ok(Math.abs(st[1].time - 120) < 0.15, `${st[1].time}`)
+  assert.ok(Math.abs(st[1].gpsDist - LAP2) < 2, `${st[1].gpsDist}`)
+})
+
+test('undo: a rest skipped by accident, and the warm-up ended by accident', async () => {
+  const w = await boot({ settings: { ...SHORT, warmup: true } })
+  w.press('SELECT'); w.run(60_000)
+  w.press('SHORTCUT'); w.run(1000)
+  assert.equal(w.page.state.phase, 'intervals')
+  w.tap('Undo')
+  assert.equal(w.page.state.phase, 'warmup')
+  w.run(20_000)
+  assert.match(w.text('big'), /^1:21/)
+  w.press('SHORTCUT'); w.run(3000 + 120_000 + 10_000) // 10 s into the rest
+  w.press('SHORTCUT'); w.run(2000)
+  assert.equal(w.page.state.runner.current().type, 'rest', 'still counting in')
+  w.press('SHORTCUT', 'long')
+  w.run(100)
+  const v = w.page.state.runner.view()
+  assert.equal(v.type, 'rest')
+  assert.ok(Math.abs(v.remaining - 47.9) < 0.3, `full rest again: ${v.remaining}`)
+  w.press('SELECT', 'long'); await flush()
+  assert.equal(phoneRuns(w)[0].laps.map(l => l.type).join(), 'warmup,rep,rest')
+})
+
+test('undo survives nothing it should not: after the session has ended there is nothing to undo', async () => {
+  const w = await boot({ settings: SHORT, code: '1x400@2:00' })
+  w.press('SELECT'); w.run(10_000 + 60_000)
+  w.press('SHORTCUT'); await flush() // last rep, no cool-down: done
+  assert.equal(w.page.state.phase, 'done')
+  w.press('SHORTCUT', 'long')
+  assert.equal(w.page.state.phase, 'done')
+})
+
+test('+15 s in a rest, and the rest length in the workout menu', async () => {
+  const w = await boot({ settings: SHORT })
+  w.press('SELECT'); w.run(10_000 + 120_000 + 20_000)
+  w.tap('+15 s'); w.tap('+15 s')
+  assert.equal(w.text('phase'), '+15 s of rest')
+  w.run(69_000)
+  assert.equal(w.page.state.runner.current().type, 'rest')
+  w.run(1500)
+  assert.equal(w.page.state.runner.current().type, 'rep')
+  w.press('SELECT', 'long'); await flush()
+  w.press('SELECT')
+  w.swipe('down'); w.page.state.w.cWorkout.click_func()
+  assert.equal(w.text('pRest'), '1:00')
+  w.tap('+15'); w.tap('+15')
+  assert.equal(w.text('pRest'), '1:30')
+  w.tap('USE')
+  assert.equal(w.page.state.code, '12x400@2:00r1:30')
+  // a mixed session: every rest changes
+  w.swipe('down'); w.page.state.w.cWorkout.click_func()
+  for (let i = 0; i < 12 && !/Ladder/.test(w.text('pName')); i++) w.tap('›')
+  assert.equal(w.text('pRest'), 'usual')
+  w.tap('−15')
+  assert.equal(w.text('pRest'), '−0:15')
+  w.tap('USE')
+  assert.match(w.page.state.code, /0:45/)
+  assert.match(w.page.state.code, /1:45/)
+})
+
+test('after the session: every rep with its time, difference and heart rate', async () => {
+  const w = await boot({ settings: { ...SHORT, repEnd: undefined }, code: '9x200@2:00r0:30' })
+  w.press('SELECT'); w.run(10_000)
+  for (let i = 0; i < 9; i++) { w.hr = 150 + i; w.run(60_000 + i * 500, 100); w.press('SHORTCUT'); if (i < 8) w.run(30_000, 100) }
+  await flush()
+  assert.equal(w.page.state.phase, 'done')
+  w.swipe('up')
+  assert.equal(w.page.state.view, 'sum')
+  assert.equal(w.text('uTitle'), 'REPS 1/2')
+  const row = i => w.page.state.w.uRows[i].map(c => c.text).join(' | ')
+  assert.match(row(0), /^1 · 200 \| 1:00\.0 \| \+0\.0 \| 150$/)
+  assert.match(row(4), /^5 · 200 \| 1:02\.0 \| \+2\.0 \| 15[34]$/)
+  w.press('DOWN')
+  assert.equal(w.text('uTitle'), 'REPS 2/2')
+  assert.match(row(1), /^9 · 200/)
+  assert.equal(row(2), ' |  |  | ')
+  w.run(500)
+  w.press('DOWN')
+  assert.equal(w.page.state.view, 'settings')
+  w.run(500)
+  w.press('UP')
+  assert.equal(w.text('uTitle'), 'REPS 2/2')
+  // the phone keeps the rep times for comparing sessions
+  const [h] = JSON.parse(w.sideSim.settings.get('history'))
+  assert.equal(h.r.length, 9)
+  assert.equal(h.r[4].slice(0, 2).join(), '200,60')
+})
+
+test('history: 100 sessions are kept, also when the full run is long gone; older runs are added once', async () => {
+  const w = await boot({ settings: SHORT })
+  const packed = i => packRun({ v: 1, start: 1_600_000_000_000 + i * 864e5, code: '1x400@2:00', laps: [{ type: 'rep', n: 1, of: 1, dist: 400, pace: 300, t0: 0, t1: 121 }], pts: [[0, 1.3, 103.8, 150], [1, 1.3, 103.8, 152]] })
+  const send = i => new Promise(ok => w.side.onRequest({ method: 'RUN_CHUNK', params: { id: `r${i}`, i: 0, n: 1, data: packed(i) } }, (e, d) => ok(d)))
+  for (let i = 0; i < 105; i++) assert.equal((await send(i)).saved, true)
+  const get = k => JSON.parse(w.sideSim.settings.get(k))
+  assert.equal(get('runs').length, 10)
+  assert.equal(get('history').length, 100)
+  assert.equal(get('history')[0].s, 1_600_000_000_000 + 104 * 864e5)
+  // updating from 0.5.7: runs, but no history yet
+  w.sideSim.settings.delete('history')
+  w.side.onInit()
+  assert.equal(get('history').length, 10)
 })

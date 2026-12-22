@@ -176,3 +176,14 @@ test('runner: save and load carries on the session, including a skipped rest', (
   assert.equal(B.current().type, 'rep')
   assert.equal(B.view().rep.n, 2)
 })
+
+test('rest made longer, then saved and restored: the countdown stays at the new end', () => {
+  const blocks = decodeWorkout('2x100@2:00r1:00'), R = createRunner(blocks, { cueEvery: 100, countLen: 5, restMode: 'auto', leadIn: 0 })
+  R.start(0); R.tick(30_000 + 20_000) // 20 s into the rest
+  R.addRest(15, 50_000)
+  const R2 = createRunner(blocks, { cueEvery: 100, countLen: 5, restMode: 'auto', leadIn: 0 }).load(JSON.parse(JSON.stringify(R.save())))
+  const cues = []
+  for (let t = 50_000; t <= 106_000; t += 100) for (const e of R2.tick(t)) cues.push([t / 1000, e.kind])
+  assert.deepEqual(cues.filter(c => c[1] === 'go').map(c => c[0]), [105], JSON.stringify(cues))
+  assert.equal(cues.filter(c => c[1] === 'count')[0][0], 100)
+})

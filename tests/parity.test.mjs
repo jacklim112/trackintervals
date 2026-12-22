@@ -159,6 +159,46 @@ await check('the done screen shows the real time when a rest was skipped', async
   await p4.close()
 })
 
+await check('run page: own distance in the lane, comparison with earlier sessions, and it fits a phone', async () => {
+  const { packRun, summarize, packHistory, laneRadius } = await import('../core/run-file.js')
+  // six reps round lane 2, level with lane 1 runners
+  const mk = (start, lap) => {
+    const laps = [], pts = [], r = laneRadius(2), S = 84.39, B = Math.PI * r, L = 2 * S + 2 * B
+    for (let k = 0; k < 6; k++) {
+      const t0 = k * 180
+      laps.push({ type: 'rep', n: k + 1, of: 6, dist: 400, pace: 300, t0, t1: t0 + lap })
+      if (k < 5) laps.push({ type: 'rest', t0: t0 + lap, t1: t0 + 180 })
+      for (let i = 0; i < 180; i++) {
+        let d = Math.min(i, lap) * L / lap % L, x, y
+        if (d < B) { const a = -Math.PI / 2 + d / r; x = S / 2 + r * Math.cos(a); y = r * Math.sin(a) }
+        else if ((d -= B) < S) { x = S / 2 - d; y = r }
+        else if ((d -= S) < B) { const a = Math.PI / 2 + d / r; x = -S / 2 + r * Math.cos(a); y = r * Math.sin(a) }
+        else { d -= B; x = -S / 2 + d; y = -r }
+        pts.push([t0 + i, i <= lap ? 1.3 + y / 111320 : null, i <= lap ? 103.8 + x / 111290 : null, 155])
+      }
+    }
+    return { v: 1, start, code: '6x400@2:00r1:00', lane: 2, lanes: [[0, 2]], laps, pts, lag: 0 }
+  }
+  const now = Date.UTC(2026, 11, 21, 10), run = mk(now, 121), history = [run, mk(now - 864e5, 122), mk(now - 9 * 864e5, 118)].map(summarize)
+  const p5 = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  const errs = []
+  p5.on('pageerror', e => errs.push(e.message))
+  await p5.goto(new URL(`run.html#r=${packRun(run)}&h=${packHistory(history)}`, url).href)
+  assert.match(await p5.textContent('#ownNote'), /lane 2.*running 407 m.*1:57\.9/)
+  const rep = await p5.$$eval('#laps tbody tr:first-child td', c => c.map(x => x.textContent.trim()))
+  assert.match(rep[4], /^40[5-9] m of 407$/); assert.equal(rep[1], '2:01.0'); assert.equal(rep[3], '+1.0')
+  assert.equal(await p5.$$eval('#history tbody tr', r => r.length), 3)
+  assert.equal(await p5.$$eval('#history tr.here', r => r.length), 1)
+  assert.deepEqual(await p5.$$eval('.scroll', s => s.filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.scrollWidth - x.clientWidth)), [], 'tables cut off')
+  await p5.goto(new URL(`run.html#h=${packHistory(history)}`, url).href)
+  await p5.reload()
+  assert.equal(await p5.textContent('#history .h2'), '400 m reps')
+  assert.equal(await p5.isVisible('#view'), false)
+  assert.equal(await p5.isVisible('#empty'), false)
+  assert.deepEqual(errs, [])
+  await p5.close()
+})
+
 assert.deepEqual(errors, [])
 await browser.close()
 server.close()
