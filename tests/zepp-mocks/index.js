@@ -58,6 +58,10 @@ export function onDigitalCrown({ callback }) { sim.crownCb = callback }
 export function offDigitalCrown() { sim.crownCb = null }
 
 /* @zos/display */
+export function getBrightness() { return sim.screen.level == null ? 30 : sim.screen.level }
+export function getAutoBrightness() { return sim.screen.auto == null ? true : sim.screen.auto }
+export function setAutoBrightness({ autoBright }) { sim.screen.auto = autoBright }
+export function setBrightness({ brightness }) { if (getAutoBrightness()) return 1; sim.screen.level = brightness; return 0 }
 export function setPageBrightTime({ brightTime }) { sim.screen.bright = brightTime }
 export function resetPageBrightTime() { sim.screen.bright = null }
 export function pauseDropWristScreenOff() { sim.screen.wrist = 'kept on' }

@@ -54,6 +54,8 @@ The watch works this out for each rep. Before a rep: "Lane 2: you run 407 m @ 1:
 
 **Rest controls.** In a rest the screen has **Pause**, **+15 s** and **Go**.
 
+**Changing the pace during a session.** In a rest, **−1** and **+1** beside "Next 1000 @ 2:00" make the reps to come 1 s per 400 m faster or slower. For bigger steps, or during the warm-up or a rep, swipe to Settings and tap **Pace … ›** (−5, −1, +1, +5). It applies to every rep that hasn't started; the rep you're running keeps its pace. The run is judged against the paces you set. The workout itself stays as it was for next time.
+
 After the last rep the app shows **INTERVALS DONE**. Press the bottom button (Lap) for the cool-down, or hold the top button to finish straight away. If you walk away here, the session ends by itself after 10 minutes, and is saved as ending after the last rep. On the done screen the top button starts a new session. If the phone wasn't reached, the top button sends the run again and the bottom one starts a new session.
 
 The same actions are on the screen as buttons. If a button does something different on your watch, its key name appears briefly at the top of the screen ("Key …: not used"); send that to me and I'll map it.
@@ -64,7 +66,7 @@ The same actions are on the screen as buttons. If a button does something differ
 2. **Heart rate & pace**: heart rate, live pace per 400 m and per km (from the last ~8 s of GPS), the pace to aim for in your lane, and this lap's time, distance and average pace. **After the session** this page lists every rep instead: time, difference from the target (green within 1 s) and average heart rate. With more than seven reps, keep swiping.
 3. **Settings**:
    - **Lane − / +** at any time. It changes the lane of the part you're in; tap the lane itself to change another part's (Reps → Cool-dn → Warm-up). Each change is saved with its time, so the run page draws each part of the run in the lane you were in.
-   - **Workout menu** (before you start): 400, 200, 300, 600, 800, 1000, 1200 and 1600 m repeats, Ladder (400-800-1200-1200-800-400), Pyramid and Cut-down 800s. Use ‹ › to browse, −5/−1/+1/+5 to change the pace per 400 m in 5 s or 1 s steps (the per-km pace is shown under it), − / + for the number of reps, −15 / +15 for the rest (in a mixed session this changes every rest), then **USE**.
+   - **Workout menu** (before you start): 400, 200, 300, 600, 800, 1000, 1200 and 1600 m repeats, Ladder (400-800-1200-1200-800-400), Pyramid, Cut-down 800s and Prog. 1000s (5 × 1000, each rep 2 s per 400 m faster). Use ‹ › to browse, −5/−1/+1/+5 to change the pace per 400 m in 5 s or 1 s steps (the per-km pace is shown under it), − / + for the number of reps, −15 / +15 for the rest (in a mixed session this changes every rest), then **USE**.
    - **Warm-up**, **Cool-down**, **Record** and **Reps end: Lap / Auto** switches.
 
 Turning the crown steps one page at a time, with a light click about every 10° and a firmer one when the page changes (never over a pacing cue). On the Balance the crown is the top button: pressing it is play/pause; turning it only changes the page. The settings page shows the last key the watch reported ("Last key: …"), useful if a button does something unexpected. The dots on the right show which page you're on. A sideways swipe goes back to the pacer. During a session a swipe never closes the app; the buttons work from every page.
@@ -83,6 +85,7 @@ A workout or lane chosen on the watch stays until you change it again on the wat
 - **Once a second:** time and heart rate. In reps, warm-up and cool-down it also records your position, when the GPS fix is less than 5 s old.
 - **Rests, get-ready and pauses store no position.** Standing still in a rest adds no distance (GPS drift would otherwise add some).
 - **Rep distance** is measured from the moment you start to the moment you press Lap, between GPS fixes if needed. With perfect GPS it is within about 1 m; real GPS wobbles by a few metres.
+- **Full brightness:** the app sets the screen to 100% while it is open and puts your own brightness setting back when it closes or goes to sleep. Turn this off on the phone: "Full screen brightness while the app is open".
 - **The screen stays on** during a session, however long. Before a session or after it, 10 minutes without a touch lets the screen and GPS go off to save the battery; any button, tap or swipe brings them back.
 - **Notifications:** Zepp OS doesn't let an app turn on Do Not Disturb, only read it. While it's off, the start screen shows "Tip: turn on Do Not Disturb". Swipe down from the watch face to the control centre and tap the moon before you start.
 - During a session Zepp OS closes apps about 10 s after the screen goes off. Progress is saved every few seconds; if the app is closed anyway, it carries on when reopened. After more than 4 hours it saves that run instead and sends it to the phone.
@@ -94,7 +97,7 @@ A workout or lane chosen on the watch stays until you change it again on the wat
 2. On the phone: **Zepp app › Profile › Amazfit Balance › App settings › Track Pacer Run › Your runs**. Tap the run. It opens <https://jacklim112.github.io/trackintervals/run.html> with the run in the link.
 3. The page shows each rep's time against its target, the GPS distance, your pace per 400 m and heart rate, and the trace on the track.
 4. **Lane:** by default each part is drawn in the lane set on the watch at the time (**As set: 8→2→8**). Or pick one lane (1–8) for the whole run. The page fits the standard 400 m track shape to your GPS points and moves them onto the lane's line, as Track Run does. A 400 in lane 2 then measures 407 m and in lane 8 453 m (the standard staggers). Turn off *Snap to lane* to see and download the raw GPS.
-5. **Download .tcx**, then on <https://www.strava.com/upload/select> choose the file. On a phone, use the Strava website in the browser; the Strava app has no file upload. Each rep and rest becomes a Strava lap.
+5. **Download .tcx** (if nothing downloads, the page is probably open inside the Zepp app: tap **Copy link**, paste it into Chrome or Safari, and download there), then on <https://www.strava.com/upload/select> choose the file. On a phone, use the Strava website in the browser; the Strava app has no file upload. Each rep and rest becomes a Strava lap.
 
 The run is packed into the link itself (about 4 KB for a short session and up to about 40 KB for 45 minutes), so nothing is uploaded anywhere until you upload the `.tcx` to Strava. The phone keeps your last 10 runs, and the rep times of your last 100 sessions.
 

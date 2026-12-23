@@ -28,19 +28,19 @@
 import { createWidget, widget, prop, align, text_style } from '@zos/ui'
 import { Vibrator, Geolocation, HeartRate, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, VIBRATOR_SCENE_STRONG_REMINDER } from '@zos/sensor'
 import { onKey, offKey, onGesture, offGesture, onDigitalCrown, offDigitalCrown, KEY_UP, KEY_DOWN, KEY_SELECT, KEY_HOME, KEY_SHORTCUT, KEY_BACK, KEY_EVENT_CLICK, KEY_EVENT_LONG_PRESS, GESTURE_UP, GESTURE_DOWN, GESTURE_LEFT, GESTURE_RIGHT } from '@zos/interaction'
-import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, pausePalmScreenOff, resetPalmScreenOff, setWakeUpRelaunch } from '@zos/display'
+import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, pausePalmScreenOff, resetPalmScreenOff, setWakeUpRelaunch, setBrightness, getBrightness, setAutoBrightness, getAutoBrightness } from '@zos/display'
 import { LocalStorage } from '@zos/storage'
 import { getSystemMode } from '@zos/settings'
 import { writeFileSync, readFileSync, rmSync } from '@zos/fs'
 import { px } from '@zos/utils'
 import { BasePage } from '@zeppos/zml/base-page'
-import { createRunner, decodeWorkout, encodeWorkout, totals, fmt, fmtPace, DEFAULT_SETTINGS } from '../shared/pacer-core'
+import { createRunner, decodeWorkout, shiftLap, encodeWorkout, totals, fmt, fmtPace, DEFAULT_SETTINGS } from '../shared/pacer-core'
 import { packRun, unpackRun, cumulative, haversine, lapStats, levelDist, laneLap } from '../shared/run-file'
 import { PRESETS, presetBlocks, presetTitle } from '../shared/presets'
 
 const C = {
-  bg: 0x0a1520, ring: 0x1a2c3a, pacer: 0x3be3c4, ink: 0xe7eef3, dim: 0x93a7b6,
-  rest: 0xf5a524, red: 0xf97066, btn: 0x183044, btnPress: 0x24394b, heart: 0xf97066,
+  bg: 0x000000, ring: 0x2b4254, pacer: 0x3bf5d2, ink: 0xffffff, dim: 0xc8d6e0, // strong contrast, for sunlight
+  rest: 0xffb52e, red: 0xff8075, btn: 0x23445e, btnPress: 0x35607f, heart: 0xff8075,
 }
 const DEFAULT_CODE = '12x400@2:00r1:00'
 const MAX_PIPS = 40
@@ -140,7 +140,26 @@ function dndOff() {
   return !dndOn
 }
 
+/* Full brightness while the app is in use. This changes the watch's own setting, so what it was
+   is kept in storage (also in case the app is killed) and put back afterwards. */
+function fullBright(on) {
+  let was = readJSON('brightWas', null)
+  if (on && loadConfig().settings.bright !== false) {
+    if (!was) {
+      was = { auto: safe(() => getAutoBrightness()), level: safe(() => getBrightness()) }
+      if (typeof was.level !== 'number') return // can't be put back: leave it alone
+      safe(() => storage.setItem('brightWas', JSON.stringify(was)))
+    }
+    safe(() => setAutoBrightness({ autoBright: false }))
+    safe(() => setBrightness({ brightness: 100 }))
+  } else if (was) {
+    safe(() => setBrightness({ brightness: was.level }))
+    safe(() => setAutoBrightness({ autoBright: !!was.auto }))
+    safe(() => storage.removeItem('brightWas'))
+  }
+}
 function screenOn(on) {
+  fullBright(on)
   if (on) {
     safe(() => setPageBrightTime({ brightTime: 2147483000 }))
     safe(() => pauseDropWristScreenOff({ duration: 0 }))
@@ -177,7 +196,7 @@ const EV_NAMES = { [KEY_EVENT_CLICK]: 'click', [KEY_EVENT_LONG_PRESS]: 'hold' }
 Page(
   BasePage({
     state: {
-      w: {}, g: { main: [], stats: [], settings: [], picker: [], sum: [] }, timer: null, precise: null,
+      w: {}, g: { main: [], stats: [], settings: [], picker: [], pace: [], sum: [] }, timer: null, precise: null,
       blocks: null, settings: null, code: DEFAULT_CODE, error: '', view: 'main',
       phase: 'idle', // idle | warmup | intervals | cdPrompt | cooldown | done
       t0: 0, phaseAt: 0, runner: null, held: false, heldAt: 0, heldTotal: 0,
@@ -308,6 +327,9 @@ Page(
       W.r1 = B('main', 96, 364, 92, 62, 'Pause', () => this.leftButton(), { size: 25, long: () => this.finish() })
       W.r2 = B('main', 194, 364, 92, 62, '+15 s', () => this.moreRest(), { size: 25 })
       W.r3 = B('main', 292, 364, 92, 62, 'Go', () => this.lap(), { size: 25 })
+      // rests: the pace of the reps to come, 1 s per 400 m at a time
+      W.pcM = B('main', 34, 266, 64, 56, '−1', () => this.changePace(-1), { size: 26 })
+      W.pcP = B('main', 382, 266, 64, 56, '+1', () => this.changePace(1), { size: 26 })
       W.start = B('main', 110, 366, 260, 70, 'START', () => this.play(), { color: C.bg, normal: C.pacer, press: 0x2bb39a })
       W.tip = T('main', 440, 28, 18, C.dim, 132, 216)
 
@@ -358,6 +380,14 @@ Page(
       B('picker', 96, 380, 150, 66, 'USE', () => this.pickUse(), { color: C.bg, normal: C.pacer, press: 0x2bb39a })
       B('picker', 254, 380, 130, 66, 'Back', () => this.show('settings'))
 
+      // pace of the reps to come, during a session
+      W.eTitle = T('pace', 56, 40, 28, C.dim)
+      W.ePace = T('pace', 104, 90, 76, C.ink)
+      W.eKm = T('pace', 194, 34, 26, C.pacer)
+      W.eInfo = T('pace', 230, 32, 24, C.dim)
+      ;[[-5, 40], [-1, 142], [1, 244], [5, 346]].forEach(([d, x]) => B('pace', x, 278, 94, 70, `${d < 0 ? '−' : '+'}${Math.abs(d)}`, () => this.changePace(d), { size: 32 }))
+      B('pace', 150, 370, 180, 66, 'Done', () => this.show('main'), { color: C.bg, normal: C.pacer, press: 0x2bb39a })
+
       // the session's reps, on the done screen's second page: rep, time, against target, heart rate
       W.uTitle = T('sum', 50, 40, 28, C.dim)
       W.uRows = []
@@ -387,12 +417,12 @@ Page(
       st.view = view
       for (const [grp, list] of Object.entries(st.g)) for (const w of list) this.setVis(w, grp === view)
       // (the workout menu uses the full width)
-      st.w.dots.forEach((d, i) => { this.setVis(d, view !== 'picker'); d.setProperty(prop.MORE, { color: i === this.viewIndex() ? C.pacer : C.ring }) })
+      st.w.dots.forEach((d, i) => { this.setVis(d, view !== 'picker' && view !== 'pace'); d.setProperty(prop.MORE, { color: i === this.viewIndex() ? C.pacer : C.ring }) })
       this.render()
     },
 
     views() { return this.state.phase === 'done' && this.state.reps.length ? ['main', 'sum', 'settings'] : VIEWS },
-    viewIndex() { const v = this.state.view; return v === 'picker' ? 2 : v === 'sum' || v === 'stats' ? 1 : this.views().indexOf(v) },
+    viewIndex() { const v = this.state.view; return v === 'picker' || v === 'pace' ? 2 : v === 'sum' || v === 'stats' ? 1 : this.views().indexOf(v) },
     /* The next or previous page. A long list of reps has several pages of its own. */
     turn(dir) {
       const st = this.state, v = this.views(), i = this.viewIndex(), pages = Math.ceil(st.reps.length / SUM_ROWS)
@@ -541,7 +571,7 @@ Page(
       if (!this.canUndo()) { st.note = { text: 'Nothing to undo', until: now + 2000 }; this.render(); return }
       const u = st.undo.pop()
       Object.assign(st, JSON.parse(u.keep), { held: false, flash: null, tail: null, moving: false, lapPrev: null })
-      st.runner = u.runner ? createRunner(st.blocks, st.settings).load(u.runner) : null
+      st.runner = u.runner ? createRunner(st.blocks, st.settings).load({ ...u.runner, paces: st.runner ? st.runner.save().paces : u.runner.paces }) : null // a pace changed since then stays
       // positions of the seconds that looked like a rest
       for (const [pt, lat, lon] of st.spare) if (pt[1] == null) { pt[1] = lat; pt[2] = lon }
       st.spare = []
@@ -607,8 +637,30 @@ Page(
       this.render()
     },
     openPicker() {
-      if (this.active()) { this.state.note = { text: 'End the session to change it', until: Date.now() + 2000 }; this.render(); return }
+      if (this.active()) {
+        if (this.nextRep()) return this.show('pace')
+        this.state.note = { text: 'No reps left to change', until: Date.now() + 2000 }; this.render(); return
+      }
       this.show('picker')
+    },
+    /* The first rep that hasn't started, or null. */
+    nextRep() {
+      const st = this.state, R = st.runner
+      if (st.phase === 'warmup') { const b = st.blocks[0]; return { n: 1, of: totals(st.blocks).reps, dist: b.dist, pace: b.pace } }
+      return st.phase === 'intervals' && R && !R.done ? R.segs.slice(R.i + 1).find(s => s.type === 'rep') || null : null
+    },
+    /* Every rep that hasn't started becomes `d` seconds per 400 m slower (or faster, below 0).
+       For this session only: the workout in the menu stays as it was. */
+    changePace(d) {
+      const st = this.state
+      if (!this.nextRep()) return
+      if (st.phase === 'warmup') {
+        st.blocks = st.blocks.map(b => ({ ...b, pace: shiftLap(b.pace, d) }))
+        st.code = encodeWorkout(st.blocks)
+      } else { this.handle(st.runner.tick(Date.now())); st.runner.shiftPace(d) }
+      buzz('tick')
+      this.saveSession(true)
+      this.render()
     },
     pickPreset() { return PRESETS[this.state.pick.i] || PRESETS[0] },
     pickMove(d) {
@@ -933,7 +985,7 @@ Page(
     buttons(mode, a, b) { // mode 'one' (a = big button text) | 'two' (a = left, b = right; b null hides right) | 'rest' (a, +15 s, Go)
       const W = this.state.w
       this.setVis(W.start, mode === 'one'); this.setVis(W.btnL, mode === 'two'); this.setVis(W.btnR, mode === 'two' && b != null)
-      for (const w of [W.r1, W.r2, W.r3]) this.setVis(w, mode === 'rest')
+      for (const w of [W.r1, W.r2, W.r3, W.pcM, W.pcP]) this.setVis(w, mode === 'rest')
       if (mode === 'rest') this.setLabel(W.r1, a)
       if (mode === 'one') this.setLabel(W.start, a)
       if (mode === 'two') { this.setLabel(W.btnL, a); if (b != null) this.setLabel(W.btnR, b) }
@@ -952,6 +1004,7 @@ Page(
       if (st.view === 'sum') return this.renderSum()
       if (st.view === 'settings') return this.renderSettings()
       if (st.view === 'picker') return this.renderPicker()
+      if (st.view === 'pace') return this.renderPace()
       this.renderMain()
     },
 
@@ -992,14 +1045,22 @@ Page(
       this.setText(W.cTitle, note || 'SETTINGS', note ? C.rest : C.dim)
       const key = this.editKey(), lane = this.lane(key)
       this.setLabel(W.cLane, `${LANE_NAMES[key]} ${lane}`)
-      const d = describe(st.blocks), b = st.blocks[0], same = st.blocks.every(x => x.pace === b.pace)
-      this.setLabel(W.cWorkout, this.active() ? `${d.shape} (in progress)` : `${d.shape} ›`)
+      const up = this.nextRep(), d = describe(st.blocks), b = up || st.blocks[0], same = !!up || st.blocks.every(x => x.pace === b.pace)
+      this.setLabel(W.cWorkout, this.active() ? up ? `Pace ${fmtPace(up.pace * 0.4)} from rep ${up.n} ›` : `${d.shape} (in progress)` : `${d.shape} ›`)
       this.setLabel(W.cWarm, `Warm-up ${this.opt('warmup') ? 'On' : 'Off'}`)
       this.setLabel(W.cCool, `Cool-down ${this.opt('cooldown') ? 'On' : 'Off'}`)
       this.setLabel(W.cRec, `Record ${this.opt('record') ? 'On' : 'Off'}`)
       this.setLabel(W.cEnd, `Reps end: ${st.settings.repEnd === 'lap' ? 'Lap' : 'Auto'}`)
       this.setText(W.cHint, lane > 1 && key === 'lane' ? `${Math.round(laneLap(lane))} m a lap${same ? ` · ${fmt(this.own(400, b.pace, lane).per400, 1)}/400` : ''}`
         : st.lastKey ? `Last key: ${st.lastKey}` : 'Tap the lane: warm-up, cool-down')
+    },
+
+    renderPace() {
+      const W = this.state.w, r = this.nextRep()
+      this.setText(W.eTitle, !r ? 'PACE' : r.n === r.of ? `LAST REP · ${r.dist} m` : `REPS ${r.n}–${r.of} · next ${r.dist} m`)
+      this.setText(W.ePace, r ? `${fmtPace(r.pace * 0.4)} /400` : '–')
+      this.setText(W.eKm, r ? `${fmt(r.pace)} /km · ${fmt(r.dist * r.pace / 1000)} per rep` : 'No reps left')
+      this.setText(W.eInfo, r && this.lane('lane') > 1 ? `Lane ${this.lane('lane')}: you ${fmt(this.own(r.dist, r.pace).per400, 1)} /400` : '')
     },
 
     renderPicker() {
@@ -1085,7 +1146,7 @@ Page(
         const rem = Math.max(0, Math.ceil(v.remaining - 1e-9))
         this.texts(top, phase, R.paused || waiting ? C.rest : C.ink,
           flashing ? st.flash.text : waiting ? `+${fmt(-v.remaining)}` : fmt(rem), flashing ? C.pacer : C.ink,
-          rep ? `Next ${rep.dist} m @ ${fmtPace(rep.pace * 0.4)}` : '',
+          rep ? `Next ${rep.dist} @ ${fmtPace(rep.pace * 0.4)}` : '',
           rep && this.lane() > 1 ? `${L}: you run ${Math.round(this.own(rep.dist, rep.pace).m)} m @ ${fmt(this.own(rep.dist, rep.pace).per400, 1)}` : `${L} · hold top to end`)
         this.setRing(v.progress, C.rest)
         const left = this.undoShown() ? 'Undo' : R.paused ? 'Resume' : 'Pause'
@@ -1118,6 +1179,7 @@ Page(
       const st = this.state
       st.summary = null; st.send = null
       this.setPhase('idle')
+      this.applyConfig(loadConfig()) // paces changed during the last session don't carry over
       if (this.opt('record')) sensorsStart()
       this.show('main')
     },

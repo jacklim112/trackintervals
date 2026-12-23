@@ -116,6 +116,16 @@ textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid
       <div class="row">
         <button class="btn primary" id="dl">Download .tcx</button>
         <a class="btn ghost" href="https://www.strava.com/upload/select" target="_blank" rel="noopener">Open Strava upload ›</a>
+        <button class="btn ghost" id="shareFile" hidden>Share / save file</button>
+      </div>
+      <div id="dlHelp" hidden style="margin-top:14px">
+        <p style="margin:0"><b id="dlHelpTitle">Nothing downloaded?</b></p>
+        <p class="note">When a run is opened from the Zepp app, the page can show inside Zepp, and downloads may not work there. Open it in your phone's own browser instead: copy the link, paste it into the address bar of Chrome or Safari, then tap Download .tcx there. The file goes to Downloads (Files on iPhone).</p>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="copyLink">Copy link</button>
+          <a class="btn ghost" id="openChrome" hidden>Open in Chrome ›</a>
+        </div>
+        <p class="note" id="copied" role="status"></p>
       </div>
       <ol class="note">
         <li>Download the .tcx (it uses the lanes and snapping chosen above).</li>
@@ -278,16 +288,25 @@ function drawMap(r) {
     (otherLines.length ? '<span><i style="background:var(--ink-2)"></i>Warm-up / cool-down</span>' : '')
 }
 
-function download() {
+// Pages opened inside another app (Zepp): Android marks these with "wv"; on iPhone "Safari" is missing
+const UA = navigator.userAgent
+const inApp = /; wv\)/.test(UA) || (/iPhone|iPad/.test(UA) && !/Safari\//.test(UA))
+
+function tcxFile() {
   const r = current()
   const name = `Track intervals${run.code ? ' ' + run.code : ''}`
   const blob = new Blob([runToTCX(r, { name })], { type: 'application/vnd.garmin.tcx+xml' })
   const d = new Date(run.start), p = n => String(n).padStart(2, '0')
+  return { blob, filename: `track-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.tcx` }
+}
+function download() {
+  const { blob, filename } = tcxFile()
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = `track-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.tcx`
+  a.download = filename
   document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  setTimeout(() => URL.revokeObjectURL(a.href), 120000)
+  $('dlHelp').hidden = false // no browser tells the page whether the file arrived
 }
 
 /* Sessions side by side, grouped by the kind of session. The open run is marked. */
@@ -317,7 +336,12 @@ function show() {
   const ok = readHash()
   $('empty').hidden = ok === true; $('view').hidden = !run
   $('pasteErr').textContent = typeof ok === 'string' ? ok : ''
-  if (run) render()
+  if (run) {
+    render()
+    if (inApp) { $('dlHelp').hidden = false; $('dlHelpTitle').textContent = 'This page is open inside another app.' }
+    if (/Android/.test(UA) && inApp) { $('openChrome').hidden = false; $('openChrome').href = `intent:${location.href}#Intent;package=com.android.chrome;action=android.intent.action.VIEW;end` }
+    try { $('shareFile').hidden = !(navigator.canShare && navigator.canShare({ files: [shareable()] })) } catch (e) {}
+  }
   else if (ok === true) { $('title').firstChild.textContent = 'Your sessions'; $('sub').textContent = `${history.length} sessions compared` }
   renderHistory()
 }
@@ -329,6 +353,20 @@ $('lanes').addEventListener('click', e => {
 })
 $('snap').addEventListener('change', e => { snap = e.target.checked; render() })
 $('dl').addEventListener('click', download)
+const shareable = () => { const { blob, filename } = tcxFile(); return new File([blob], filename, { type: blob.type }) }
+$('shareFile').addEventListener('click', async () => {
+  try { await navigator.share({ files: [shareable()] }) } catch (e) { if (e.name !== 'AbortError') $('dlHelp').hidden = false }
+})
+$('copyLink').addEventListener('click', async () => {
+  let ok = false
+  try { await Promise.race([navigator.clipboard.writeText(location.href), new Promise((_, no) => setTimeout(no, 800))]); ok = true } catch (e) {
+    const t = document.createElement('textarea')
+    t.value = location.href; document.body.appendChild(t); t.select()
+    try { ok = document.execCommand('copy') } catch (e2) {}
+    t.remove()
+  }
+  $('copied').textContent = ok ? 'Link copied. Paste it into the address bar of Chrome or Safari.' : 'Could not copy here. Use the menu of this page to open it in your browser.'
+})
 $('open').addEventListener('click', () => {
   const v = $('paste').value.trim(), i = v.indexOf('#')
   location.hash = i >= 0 ? v.slice(i + 1) : (v.startsWith('r=') ? v : 'r=' + v)

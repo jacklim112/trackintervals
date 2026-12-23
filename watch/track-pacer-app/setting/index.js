@@ -126,6 +126,7 @@ AppSettingsPage({
         toggle('Warm-up first (Lap button starts rep 1)', 'warmup'),
         toggle('Cool-down after the last rep', 'cooldown'),
         toggle('Record GPS + heart rate', 'record'),
+        toggle('Full screen brightness while the app is open', 'bright'),
       ]),
 
       card([

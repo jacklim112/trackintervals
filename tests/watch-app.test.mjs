@@ -414,10 +414,10 @@ test('workout menu on the watch: pick 800s, change pace and reps, use it', async
   assert.equal(w.page.state.w.pReps.visible, false)
   w.tap('USE')
   assert.match(w.text('line1'), /400 · 800 · 2×1200 · 800 · 400/)
-  // the workout can't be swapped mid-session
+  // mid-session the same button changes the pace of the reps to come
   w.press('SELECT'); w.swipe('down'); w.page.state.w.cWorkout.click_func()
-  assert.equal(w.page.state.view, 'settings')
-  assert.match(w.text('cTitle'), /End the session/)
+  assert.equal(w.page.state.view, 'pace')
+  assert.match(w.text('eTitle'), /^REPS 1–6/)
 })
 
 test('phone sync keeps what was chosen on the watch, unless changed again on the phone', async () => {
@@ -572,7 +572,7 @@ test('pips on the ring mark every 100 m of the rep; the next one is big, amber i
   assert.equal(p[0].radius, 9, 'next mark big')
   assert.equal(p[1].radius, 5)
   w.run(16_000) // 4 s before 100 m
-  assert.equal(pips()[0].color, 0xf5a524, 'amber as it comes up')
+  assert.equal(pips()[0].color, 0xffb52e, 'amber as it comes up')
   w.run(5_000) // past 100 m
   p = pips()
   assert.equal(p[0].radius, 3, 'passed: a small notch')
@@ -933,4 +933,67 @@ test('history: 100 sessions are kept, also when the full run is long gone; older
   w.sideSim.settings.delete('history')
   w.side.onInit()
   assert.equal(get('history').length, 10)
+})
+
+/* ---------- 0.6.1: pace changed during a session ---------- */
+test('progressive session: a faster pace set in each rest is used, saved and judged', async () => {
+  const w = await boot({ settings: { ...SHORT, repEnd: undefined }, code: '3x1000@2:00r2:00' })
+  w.press('SELECT'); w.run(10_000 + 300_000)
+  w.press('SHORTCUT'); w.run(5000)
+  for (let i = 0; i < 4; i++) w.tap('−1')
+  assert.equal(w.text('line1'), 'Next 1000 @ 1:56')
+  w.press('SHORTCUT', 'long') // undo the lap: the pace stays changed, the rep goes on at its own
+  assert.equal(w.page.state.runner.current().dur, 300)
+  w.press('SHORTCUT'); w.run(20_000)
+  assert.equal(w.text('line1'), 'Next 1000 @ 1:56')
+  w.page.onDestroy() // the watch closes the app
+  const w2 = await boot({ settings: { ...SHORT, repEnd: undefined }, code: '3x1000@2:00r2:00', carry: w })
+  w2.run(100_100)
+  assert.equal(w2.page.state.runner.current().n, 2)
+  assert.equal(w2.page.state.runner.current().dur, 290)
+  // from the settings page, while running rep 2: rep 3 only
+  w2.swipe('down')
+  assert.equal(w2.page.state.w.cWorkout.text, 'Pace 1:56 from rep 3 ›')
+  w2.page.state.w.cWorkout.click_func()
+  assert.equal(w2.page.state.view, 'pace')
+  w2.tap('−5')
+  assert.equal(w2.text('ePace'), '1:51 /400')
+  assert.equal(w2.page.state.runner.current().dur, 290)
+  w2.tap('Done')
+  w2.run(290_000); w2.press('SHORTCUT'); w2.run(121_000)
+  w2.press('SELECT', 'long'); await flush()
+  assert.equal(phoneRuns(w2)[0].laps.filter(l => l.type === 'rep').map(l => l.pace).join(), '300,290,277.5')
+  w2.press('SELECT')
+  assert.equal(w2.page.state.code, '3x1000@2:00r2:00', 'the workout itself is unchanged')
+})
+
+test('pace changed in the warm-up counts from rep 1, for that session only', async () => {
+  const w = await boot({ settings: {}, code: '2x400@2:00r1:00' })
+  w.press('SELECT'); w.run(5000)
+  w.swipe('down'); w.page.state.w.cWorkout.click_func(); w.tap('−5'); w.tap('Done')
+  w.press('SHORTCUT'); w.run(4000)
+  assert.ok(Math.abs(w.page.state.runner.current().dur - 115) < 1e-6)
+  w.press('SELECT', 'long'); await flush(); w.press('SELECT')
+  assert.equal(w.page.state.code, '2x400@2:00r1:00')
+})
+
+test('full brightness while the app is open; the watch gets its own setting back', async () => {
+  const w = await boot({ settings: SHORT }), now = () => [w.sim.screen.auto, w.sim.screen.level].join()
+  assert.equal(now(), 'false,100')
+  w.press('SELECT'); w.run(12_000); w.press('SELECT', 'long'); await flush()
+  assert.equal(now(), 'false,100')
+  w.run(11 * 60_000, 500) // left alone: asleep
+  assert.equal(now(), 'true,30')
+  w.swipe('up')
+  assert.equal(now(), 'false,100')
+  w.page.onDestroy()
+  assert.equal(now(), 'true,30')
+  // killed without a goodbye: the next opening still knows the original
+  const w2 = await boot({ settings: SHORT })
+  const w3 = await boot({ settings: SHORT, carry: w2 })
+  Object.assign(w3.sim.screen, { auto: false, level: 100 })
+  w3.page.onDestroy()
+  assert.equal([w3.sim.screen.auto, w3.sim.screen.level].join(), 'true,30')
+  const off = await boot({ settings: { ...SHORT, bright: false } })
+  assert.equal(off.sim.screen.level, undefined)
 })

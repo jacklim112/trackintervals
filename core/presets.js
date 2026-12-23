@@ -15,6 +15,7 @@ export const PRESETS = [
   { id: 'ladder', name: 'Ladder', detail: '400-800-1200-1200-800-400', build: l => [block(1, 400, l), block(1, 800, l), block(2, 1200, l), block(1, 800, l), block(1, 400, l)] },
   { id: 'pyramid', name: 'Pyramid', detail: '200-400-600-800-600-400-200', build: l => [200, 400, 600, 800, 600, 400, 200].map(d => block(1, d, l)) },
   { id: 'cutdown', name: 'Cut-down 800s', detail: '2 each at pace, −2 s, −4 s per 400', build: l => [block(2, 800, l), block(2, 800, l - 2), block(2, 800, l - 4)] },
+  { id: 'prog1000', name: 'Prog. 1000s', detail: '5 reps, each 2 s per 400 faster', build: l => [0, 2, 4, 6, 8].map(d => block(1, 1000, l - d)) },
 ]
 export const presetById = id => PRESETS.find(p => p.id === id) || PRESETS[0]
 /* restAdj = seconds added to (or taken off) every rest of the session. */

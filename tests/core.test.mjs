@@ -187,3 +187,16 @@ test('rest made longer, then saved and restored: the countdown stays at the new 
   assert.deepEqual(cues.filter(c => c[1] === 'go').map(c => c[0]), [105], JSON.stringify(cues))
   assert.equal(cues.filter(c => c[1] === 'count')[0][0], 100)
 })
+
+test('pace changed on the way: reps to come move, the rep being run does not, and it survives a restore', () => {
+  const st = { cueEvery: 100, countLen: 5, restMode: 'auto', leadIn: 0 }, blocks = decodeWorkout('3x400@2:00r1:00')
+  const R = createRunner(blocks, st)
+  R.start(0); R.tick(50_000)
+  assert.equal(R.shiftPace(-4).n, 2)
+  assert.equal(R.current().dur, 120)
+  const R2 = createRunner(blocks, st).load(JSON.parse(JSON.stringify(R.save())))
+  const ends = []
+  for (let t = 50_000; t <= 480_000; t += 100) for (const e of R2.tick(t)) if (e.kind === 'finish' || (e.kind === 'mark' && e.d === 100)) ends.push(Math.round(t / 100) / 10)
+  assert.deepEqual(ends, [120, 209, 296, 385, 472]) // rep 2 from 180 s and rep 3 from 356 s, 1:56 each
+  assert.equal(R2.shiftPace(-1), null)
+})

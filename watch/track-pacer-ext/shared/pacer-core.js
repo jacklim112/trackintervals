@@ -214,6 +214,9 @@ export function decodeWorkout(code) {
  * with audio scheduling, and tests check that the two agree. */
 const EPS = 1e-6 // float slack when the clock is summed from many small steps
 
+/* A pace (s per km) moved by `sec` seconds per 400 m, kept between 0:40 and 5:00 per 400 m. */
+export const shiftLap = (pace, sec) => Math.max(40, Math.min(300, Math.round((pace * 0.4 + sec) * 10) / 10)) / 0.4
+
 export function createRunner(blocks, settings = {}) {
   const st = { ...DEFAULT_SETTINGS, ...settings }
   const segs = buildTimeline(blocks, st)
@@ -276,6 +279,19 @@ export function createRunner(blocks, settings = {}) {
     return R.tick(now)
   }
 
+  const paceRep = (s, pace) => {
+    s.pace = pace; s.spm = pace / 1000; s.dur = s.dist * s.spm
+    s.marks = marksFor(s.dist, st.cueEvery).map(d => ({ d, t: d * s.spm }))
+    s.events = repEvents(s.dist, s.spm, st)
+  }
+  /* Make every rep that hasn't started `sec` seconds per 400 m slower (or faster, below 0).
+     The rep being run keeps its pace. Returns the next rep, or null when none is left. */
+  R.shiftPace = sec => {
+    const later = R.done ? [] : segs.slice(R.i + 1).filter(s => s.type === 'rep')
+    for (const s of later) paceRep(s, shiftLap(s.pace, sec))
+    return later[0] || null
+  }
+
   R.addRest = (sec, now) => {
     R.tick(now)
     const s = segs[R.i]
@@ -321,12 +337,14 @@ export function createRunner(blocks, settings = {}) {
   R.save = () => ({
     i: R.i, vt: R.vt, last: R.last, paused: R.paused, done: R.done, running: R.running,
     durs: segs.map(s => s.dur),
+    paces: segs.map(s => s.pace || 0), // changed on the way, perhaps
     forced: [...R.forced].map(s => ({ i: segs.indexOf(s), events: plain(s) })),
     cur: segs[R.i] && !R.forced.has(segs[R.i]) ? plain(segs[R.i]) : null, // its cues moved if the rest was made longer
   })
   R.load = snap => {
     Object.assign(R, { i: snap.i, vt: snap.vt, last: snap.last, paused: snap.paused, done: snap.done, running: snap.running })
-    snap.durs.forEach((d, i) => { if (segs[i]) segs[i].dur = d })
+    ;(snap.paces || []).forEach((p, i) => { const s = segs[i]; if (s && s.type === 'rep' && p > 0 && p !== s.pace) paceRep(s, p) })
+    snap.durs.forEach((d, i) => { const s = segs[i]; if (s && !(s.type === 'rep' && i > R.i)) s.dur = d }) // reps to come: from their pace
     R.forced = new Set()
     for (const f of snap.forced || []) { const s = segs[f.i]; if (s) { s.events = f.events; R.forced.add(s) } }
     if (snap.cur && segs[R.i]) segs[R.i].events = snap.cur
