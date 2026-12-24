@@ -52,7 +52,7 @@ const VIEWS = ['main', 'stats', 'settings'] // swipe order; 'sum' (the reps) rep
 const UNDO_MS = 10000
 const SUM_ROWS = 7
 const LANES = ['laneWarm', 'lane', 'laneCool'] // settings keys; unset warm-up / cool-down = the reps' lane
-const LANE_NAMES = { laneWarm: 'Warm-up', lane: 'Reps', laneCool: 'Cool-dn' }
+const LANE_NAMES = { laneWarm: 'WARM-UP', lane: 'REPS', laneCool: 'COOL-DOWN' }
 const laneKey = phase => (phase === 'warmup' ? 'laneWarm' : phase === 'cooldown' ? 'laneCool' : 'lane')
 const storage = new LocalStorage()
 const safe = f => { try { return f() } catch (e) { return undefined } }
@@ -102,6 +102,16 @@ const onGeo = () => safe(() => {
     }
   }
 })
+/* The watch may stop reporting changes (e.g. while you stand still in a rest) although it still
+   has a position. Ask for it, so the first metres of the next rep aren't lost. */
+function pollGeo() {
+  if (!sensorsOn || Date.now() - fix.at < 1500) return
+  safe(() => {
+    if (geo.getStatus() !== 'A') return
+    const lat = geo.getLatitude({ format: 'DD' }), lon = geo.getLongitude({ format: 'DD' })
+    if (typeof lat === 'number' && typeof lon === 'number') { fix.lat = lat; fix.lon = lon; fix.at = Date.now() }
+  })
+}
 const onHr = () => {}
 function sensorsStart() {
   if (sensorsOn) return
@@ -343,7 +353,8 @@ Page(
       W.sGps = T('stats', 392, 32, 22, C.dim, 100, 280)
 
       // settings
-      W.cTitle = T('settings', 44, 40, 28, C.dim)
+      W.cTitle = T('settings', 28, 36, 26, C.dim, 105, 270)
+      W.cPart = T('settings', 64, 30, 22, C.pacer) // which part the lane is for
       B('settings', 80, 96, 90, 72, '−', () => this.changeLane(-1), { size: 44 })
       W.cLane = B('settings', 176, 96, 128, 72, '', () => this.nextLaneEdit(), { size: 24, color: C.pacer })
       B('settings', 310, 96, 90, 72, '+', () => this.changeLane(1), { size: 44 })
@@ -841,6 +852,7 @@ Page(
     track(now, force) {
       const st = this.state
       if (!this.active()) return
+      pollGeo()
       const t = (now - st.t0) / 1000
       const info = this.lapInfo()
       const R = st.runner
@@ -1042,9 +1054,10 @@ Page(
     renderSettings() {
       const st = this.state, W = st.w, now = Date.now()
       const note = st.note && now < st.note.until ? st.note.text : null
-      this.setText(W.cTitle, note || 'SETTINGS', note ? C.rest : C.dim)
+      this.setText(W.cTitle, 'SETTINGS')
       const key = this.editKey(), lane = this.lane(key)
-      this.setLabel(W.cLane, `${LANE_NAMES[key]} ${lane}`)
+      this.setLabel(W.cLane, `Lane ${lane}`)
+      this.setText(W.cPart, note || LANE_NAMES[key], note ? C.rest : C.pacer)
       const up = this.nextRep(), d = describe(st.blocks), b = up || st.blocks[0], same = !!up || st.blocks.every(x => x.pace === b.pace)
       this.setLabel(W.cWorkout, this.active() ? up ? `Pace ${fmtPace(up.pace * 0.4)} from rep ${up.n} ›` : `${d.shape} (in progress)` : `${d.shape} ›`)
       this.setLabel(W.cWarm, `Warm-up ${this.opt('warmup') ? 'On' : 'Off'}`)

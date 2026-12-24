@@ -70,6 +70,7 @@ ol { padding-left: 20px; margin: 10px 0 0; } ol li { margin: 4px 0; }
 textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: 13px ui-monospace, monospace; padding: 10px; }
 .toggle { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; user-select: none; }
 .toggle input { width: 20px; height: 20px; accent-color: var(--pacer); }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -87,6 +88,20 @@ textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid
   </section>
 
   <div id="view" hidden>
+    <section class="card" id="sendCard">
+      <a class="btn primary" id="send" role="button" tabindex="0" style="width:100%">Send to Strava ›</a>
+      <p class="note" id="sendNote"></p>
+      <div class="row" style="margin-top:10px">
+        <button class="btn ghost" id="shareFile" hidden>Share file</button>
+        <button class="btn ghost" id="dl">Download only</button>
+      </div>
+      <div id="dlHelp" hidden style="margin-top:14px">
+        <p class="note">Didn't open Chrome? Copy the link and paste it into the address bar of your browser.</p>
+        <div class="row" style="margin-top:10px"><button class="btn ghost" id="copyLink">Copy link</button></div>
+        <p class="note" id="copied" role="status"></p>
+      </div>
+    </section>
+
     <section class="card">
       <div class="stats" id="stats"></div>
     </section>
@@ -109,30 +124,10 @@ textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid
     <section class="card">
       <div class="scroll"><table id="laps"></table></div>
       <p class="note" id="ownNote" hidden></p>
+      <p class="note" id="gapNote" hidden></p>
       <p class="note">± is your time against the target for the rep. Distances are from GPS (snapped to your lane when on); rests are stationary, so they record heart rate only.</p>
     </section>
 
-    <section class="card">
-      <div class="row">
-        <button class="btn primary" id="dl">Download .tcx</button>
-        <a class="btn ghost" href="https://www.strava.com/upload/select" target="_blank" rel="noopener">Open Strava upload ›</a>
-        <button class="btn ghost" id="shareFile" hidden>Share / save file</button>
-      </div>
-      <div id="dlHelp" hidden style="margin-top:14px">
-        <p style="margin:0"><b id="dlHelpTitle">Nothing downloaded?</b></p>
-        <p class="note">When a run is opened from the Zepp app, the page can show inside Zepp, and downloads may not work there. Open it in your phone's own browser instead: copy the link, paste it into the address bar of Chrome or Safari, then tap Download .tcx there. The file goes to Downloads (Files on iPhone).</p>
-        <div class="row" style="margin-top:10px">
-          <button class="btn primary" id="copyLink">Copy link</button>
-          <a class="btn ghost" id="openChrome" hidden>Open in Chrome ›</a>
-        </div>
-        <p class="note" id="copied" role="status"></p>
-      </div>
-      <ol class="note">
-        <li>Download the .tcx (it uses the lanes and snapping chosen above).</li>
-        <li>On strava.com/upload choose <b>File</b> and pick the download. On a phone, use the Strava website in the browser (the app has no file upload).</li>
-        <li>Laps appear as Strava laps; rests are marked as resting.</li>
-      </ol>
-    </section>
   </div>
 
   <div id="history" hidden></div>
@@ -230,6 +225,11 @@ function render() {
   }).join('')
   $('laps').innerHTML = `<thead><tr><th>Lap</th><th>Time</th><th class="wide">Target</th><th>±</th><th>GPS</th><th>/400 m</th><th>bpm</th></tr></thead><tbody>${rows}</tbody>`
 
+  // seconds of a rep without a position: that part of the distance is missing, here and on Strava
+  const gaps = run.lanes ? reps.map(l => [l.n, run.pts.filter(p => p[0] >= l.t0 && p[0] < l.t1 && p[1] == null).length]).filter(g => g[1] >= 3) : []
+  $('gapNote').hidden = !hasGps || !gaps.length
+  $('gapNote').innerHTML = `<b>GPS dropped out:</b> ${gaps.map(([n, s]) => `rep ${n} for ${s} s`).join(', ')}. That distance is missing, so GPS and /400 m read low and slow there. The lap times are right.`
+
   drawMap(r)
 }
 
@@ -306,7 +306,7 @@ function download() {
   a.download = filename
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 120000)
-  $('dlHelp').hidden = false // no browser tells the page whether the file arrived
+  markSent(); renderSend()
 }
 
 /* Sessions side by side, grouped by the kind of session. The open run is marked. */
@@ -338,9 +338,14 @@ function show() {
   $('pasteErr').textContent = typeof ok === 'string' ? ok : ''
   if (run) {
     render()
-    if (inApp) { $('dlHelp').hidden = false; $('dlHelpTitle').textContent = 'This page is open inside another app.' }
-    if (/Android/.test(UA) && inApp) { $('openChrome').hidden = false; $('openChrome').href = `intent:${location.href}#Intent;package=com.android.chrome;action=android.intent.action.VIEW;end` }
-    try { $('shareFile').hidden = !(navigator.canShare && navigator.canShare({ files: [shareable()] })) } catch (e) {}
+    renderSend()
+    // came from "Send to Strava" in Zepp: straight on to Chrome, once (Back must still work)
+    if (zeppAndroid && new URLSearchParams(location.hash.slice(1)).get('go')) {
+      let been = false
+      try { been = sessionStorage.getItem('went') === location.hash.slice(0, 80); sessionStorage.setItem('went', location.hash.slice(0, 80)) } catch (e) {}
+      if (!been) location.href = chromeLink()
+    }
+    try { $('shareFile').hidden = zeppAndroid || !(navigator.canShare && navigator.canShare({ files: [shareable()] })) } catch (e) {}
   }
   else if (ok === true) { $('title').firstChild.textContent = 'Your sessions'; $('sub').textContent = `${history.length} sessions compared` }
   renderHistory()
@@ -353,6 +358,35 @@ $('lanes').addEventListener('click', e => {
 })
 $('snap').addEventListener('change', e => { snap = e.target.checked; render() })
 $('dl').addEventListener('click', download)
+
+/* Send to Strava. Strava takes files only on its website, so: from inside Zepp, hand over to
+   Chrome (Zepp blocks downloads); in the browser, one tap saves the file and opens Strava's
+   upload page. A file already saved isn't saved again: Chrome would stop to ask about it. */
+const STRAVA = 'https://www.strava.com/upload/select'
+const zeppAndroid = inApp && /Android/.test(UA)
+const sentKey = () => `sent-${run.start}`
+const markSent = () => store.set(sentKey(), '1')
+const chromeLink = () => `intent:${location.href}#Intent;package=com.android.chrome;action=android.intent.action.VIEW;end`
+function renderSend() {
+  const sent = store.get(sentKey()) === '1', b = $('send')
+  $('dl').textContent = sent ? 'Download again' : 'Download only'
+  if (zeppAndroid) {
+    b.href = chromeLink()
+    $('sendNote').textContent = 'Opens this run in Chrome, where the file can be saved.'
+    $('dl').hidden = $('shareFile').hidden = true; $('dlHelp').hidden = false
+  } else {
+    b.href = STRAVA
+    b.textContent = sent ? 'Open Strava upload ›' : 'Send to Strava ›'
+    $('sendNote').innerHTML = `${sent ? 'The file is already in your Downloads.' : 'Saves the file and opens Strava\'s upload page.'} There, tap <b>Choose Files</b> and pick <b>${tcxFile().filename}</b>. If it is hard to find, tap ☰ and then Recent.`
+    $('dlHelp').hidden = !inApp
+  }
+}
+$('send').addEventListener('click', e => {
+  if (zeppAndroid || store.get(sentKey()) === '1') return // the link does it
+  e.preventDefault()
+  download()
+  setTimeout(() => { location.href = STRAVA }, 1500) // let the download start first
+})
 const shareable = () => { const { blob, filename } = tcxFile(); return new File([blob], filename, { type: blob.type }) }
 $('shareFile').addEventListener('click', async () => {
   try { await navigator.share({ files: [shareable()] }) } catch (e) { if (e.name !== 'AbortError') $('dlHelp').hidden = false }

@@ -65,7 +65,7 @@ The same actions are on the screen as buttons. If a button does something differ
 1. **Pacer**: the countdown and ghost.
 2. **Heart rate & pace**: heart rate, live pace per 400 m and per km (from the last ~8 s of GPS), the pace to aim for in your lane, and this lap's time, distance and average pace. **After the session** this page lists every rep instead: time, difference from the target (green within 1 s) and average heart rate. With more than seven reps, keep swiping.
 3. **Settings**:
-   - **Lane − / +** at any time. It changes the lane of the part you're in; tap the lane itself to change another part's (Reps → Cool-dn → Warm-up). Each change is saved with its time, so the run page draws each part of the run in the lane you were in.
+   - **Lane − / +** at any time. It changes the lane of the part you're in; tap the lane itself to change another part's (reps → cool-down → warm-up; the name is shown above the lane). Each change is saved with its time, so the run page draws each part of the run in the lane you were in.
    - **Workout menu** (before you start): 400, 200, 300, 600, 800, 1000, 1200 and 1600 m repeats, Ladder (400-800-1200-1200-800-400), Pyramid, Cut-down 800s and Prog. 1000s (5 × 1000, each rep 2 s per 400 m faster). Use ‹ › to browse, −5/−1/+1/+5 to change the pace per 400 m in 5 s or 1 s steps (the per-km pace is shown under it), − / + for the number of reps, −15 / +15 for the rest (in a mixed session this changes every rest), then **USE**.
    - **Warm-up**, **Cool-down**, **Record** and **Reps end: Lap / Auto** switches.
 
@@ -94,10 +94,10 @@ A workout or lane chosen on the watch stays until you change it again on the wat
 ## Getting the run onto Strava
 
 1. When you finish, the watch sends the run to the phone. The done screen says "On your phone". If the phone was out of reach, it says "No phone · saved on watch". Press **Send** with the phone nearby, or just carry on: every unsent run stays on the watch and is sent the next time you open the app near the phone. A run is removed from the watch only once the phone confirms it is stored.
-2. On the phone: **Zepp app › Profile › Amazfit Balance › App settings › Track Pacer Run › Your runs**. Tap the run. It opens <https://jacklim112.github.io/trackintervals/run.html> with the run in the link.
+2. On the phone: **Zepp app › Profile › Amazfit Balance › App settings › Track Pacer Run**. The latest run is at the top: **Send to Strava** or **View**; older ones are under **Your runs**. It opens <https://jacklim112.github.io/trackintervals/run.html> with the run in the link.
 3. The page shows each rep's time against its target, the GPS distance, your pace per 400 m and heart rate, and the trace on the track.
 4. **Lane:** by default each part is drawn in the lane set on the watch at the time (**As set: 8→2→8**). Or pick one lane (1–8) for the whole run. The page fits the standard 400 m track shape to your GPS points and moves them onto the lane's line, as Track Run does. A 400 in lane 2 then measures 407 m and in lane 8 453 m (the standard staggers). Turn off *Snap to lane* to see and download the raw GPS.
-5. **Download .tcx** (if nothing downloads, the page is probably open inside the Zepp app: tap **Copy link**, paste it into Chrome or Safari, and download there), then on <https://www.strava.com/upload/select> choose the file. On a phone, use the Strava website in the browser; the Strava app has no file upload. Each rep and rest becomes a Strava lap.
+5. **Send to Strava**: in the Zepp app this opens the run in Chrome. Tap it again there: it saves the `.tcx` and opens Strava's upload page, where you tap **Choose Files** and pick the file. If Chrome doesn't open, use **Copy link** and paste it into your browser. The Strava website is needed because uploading a file isn't offered in the Strava app. Each rep and rest becomes a Strava lap.
 
 The run is packed into the link itself (about 4 KB for a short session and up to about 40 KB for 45 minutes), so nothing is uploaded anywhere until you upload the `.tcx` to Strava. The phone keeps your last 10 runs, and the rep times of your last 100 sessions.
 

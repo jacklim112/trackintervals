@@ -73,8 +73,11 @@ test('runs open with their earlier sessions of the same kind; all sessions compa
   const list = [run(0, 121), run(3, 119.4), run(5, 361, 3, 1200), run(7, 120.2, 6)]
   const p = await settingsPage(stored(list))
   assert.match(p.text(), /4 reps · on average 1\.0 s off target · 150 bpm/)
-  const links = p.all('Link').map(l => new URLSearchParams(l.props.source.split('#')[1]))
+  const links = p.all('Link').slice(2).map(l => new URLSearchParams(l.props.source.split('#')[1]))
   assert.equal(links.length, 5)
+  const [send, view] = p.all('Link').map(l => new URLSearchParams(l.props.source.split('#')[1]))
+  assert.equal([send.get('go'), view.get('go')].join(), '1,')
+  assert.equal(unpackRun(send.get('r')).start, list[3].start, 'latest run on top')
   assert.equal(unpackRun(links[0].get('r')).start, list[3].start, 'newest first')
   assert.equal(unpackHistory(links[0].get('h')).length, 3, 'the three 400 m sessions')
   assert.equal(links[1].get('h'), null, 'nothing to compare the 1200s with')

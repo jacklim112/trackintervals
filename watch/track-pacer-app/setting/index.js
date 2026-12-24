@@ -35,10 +35,10 @@ AppSettingsPage({
     let history = []
     try { history = JSON.parse(this.get('history', '[]')).filter(x => x && x.r && x.r.length) } catch (e) {}
     // a run opens with its earlier sessions of the same kind, so the page can compare them
-    const runLink = r => {
+    const runLink = (r, go) => {
       const own = history.find(x => x.s === r.start)
       const like = own ? history.filter(x => sessionKind(x) === sessionKind(own)).slice(0, 20) : []
-      return `${SITE}#r=${r.packed}${like.length > 1 ? `&h=${packHistory(like)}` : ''}`
+      return `${SITE}#${go ? 'go=1&' : ''}r=${r.packed}${like.length > 1 ? `&h=${packHistory(like)}` : ''}`
     }
     const result = r => {
       const own = history.find(x => x.s === r.start)
@@ -74,6 +74,16 @@ AppSettingsPage({
     }
 
     return View({ style: { padding: '14px 12px 28px', background: K.bg, minHeight: '100vh', fontFamily: 'system-ui, sans-serif' } }, [
+      // the newest run, one tap from Strava
+      ...(runs.length ? [card([
+        Text({ style: { fontSize: '12px', color: K.dim, letterSpacing: '1px' } }, 'LATEST RUN'),
+        View({ style: { margin: '6px 0 2px' } }, [Text({ bold: true, style: { fontSize: '17px', color: K.ink } }, when(runs[0].start))]),
+        View({ style: { marginBottom: '12px' } }, [Text({ style: { fontSize: '13px', color: K.dim } }, result(runs[0]) || runs[0].code || 'run')]),
+        View({ style: { display: 'flex', flexDirection: 'row' } }, [
+          Link({ source: runLink(runs[0], true) }, [View({ style: { background: K.teal, borderRadius: '10px', padding: '12px 18px', marginRight: '10px' } }, [Text({ bold: true, style: { fontSize: '15px', color: '#FFFFFF' } }, 'Send to Strava ›')])]),
+          Link({ source: runLink(runs[0]) }, [View({ style: { background: K.soft, borderRadius: '10px', padding: '12px 18px' } }, [Text({ bold: true, style: { fontSize: '15px', color: K.ink } }, 'View')])]),
+        ]),
+      ])] : []),
       // the current workout, as on the watch
       View({ style: { background: K.dark, borderRadius: '16px', padding: '18px 18px 16px', marginBottom: '14px' } }, [
         Text({ style: { fontSize: '12px', color: '#93A7B6', letterSpacing: '1px' } }, 'WORKOUT ON YOUR WATCH'),

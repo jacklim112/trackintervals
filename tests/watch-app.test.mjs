@@ -357,11 +357,11 @@ test('lane changed on the watch mid-session: logged with its time and sent with 
   w.press('SELECT') // warm-up in lane 8
   w.run(60_000)
   w.swipe('down') // settings
-  assert.equal(w.text('cLane'), 'Warm-up 8')
-  w.tap('Warm-up 8') // choose the reps' lane ahead of time
-  assert.equal(w.text('cLane'), 'Reps 8')
+  assert.equal([w.text('cPart'), w.text('cLane')].join(), 'WARM-UP,Lane 8')
+  w.tap('Lane 8') // choose the reps' lane ahead of time
+  assert.equal([w.text('cPart'), w.text('cLane')].join(), 'REPS,Lane 8')
   for (let i = 0; i < 6; i++) w.tap('−')
-  assert.equal(w.text('cLane'), 'Reps 2')
+  assert.equal([w.text('cPart'), w.text('cLane')].join(), 'REPS,Lane 2')
   assert.equal(w.page.lane(), 8, 'still in the warm-up lane')
   w.swipe('up') // back to the pacer
   w.press('SHORTCUT') // 3-2-1-GO into rep 1
@@ -373,7 +373,7 @@ test('lane changed on the watch mid-session: logged with its time and sent with 
   assert.equal(w.page.lane(), 1)
   w.run(20_000)
   w.swipe('down')
-  assert.equal(w.text('cLane'), 'Cool-dn 1')
+  assert.equal([w.text('cPart'), w.text('cLane')].join(), 'COOL-DOWN,Lane 1')
   for (let i = 0; i < 7; i++) w.tap('+') // changed while running
   w.swipe('up')
   w.run(10_000)
@@ -996,4 +996,17 @@ test('full brightness while the app is open; the watch gets its own setting back
   assert.equal([w3.sim.screen.auto, w3.sim.screen.level].join(), 'true,30')
   const off = await boot({ settings: { ...SHORT, bright: false } })
   assert.equal(off.sim.screen.level, undefined)
+})
+
+test('GPS that stops reporting changes while you stand still: the next rep is recorded from its first metre', async () => {
+  const w = await boot({ settings: SHORT })
+  w.press('SELECT'); w.run(10_000 + 120_000 + 20_000)
+  const cbs = w.sim.geoCbs; w.sim.geoCbs = [] // silent from here, but a position can be asked for
+  const go = w.clock.now + 40_000
+  w.gpsFn = now => lane2(Math.max(0, now - go) / 1000 * LAP2 / 120)
+  w.run(40_000 + 60_000); w.press('SELECT', 'long'); await flush()
+  const run = phoneRuns(w)[0], rep = run.laps[run.laps.length - 1]
+  assert.equal(rep.n, 2)
+  assert.equal(run.pts.filter(p => p[0] > rep.t0 && p[0] < rep.t1 && p[1] == null).length, 0)
+  assert.ok(lapStats(run).pop().gpsDist > 195, `${lapStats(run).pop().gpsDist}`)
 })
