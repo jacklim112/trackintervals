@@ -143,6 +143,7 @@ const xml = s => String(s).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '
 export function runToTCX(run, { name = 'Track intervals' } = {}) {
   const cum = cumulative(run.pts)
   const laps = lapStats(run)
+  const estimated = l => { const m = (run.filled || []).filter(f => f.lap === laps.indexOf(l)).reduce((a, f) => a + f.dist, 0); return m ? ` · includes about ${Math.round(m)} m estimated` : '' }
   const body = laps.map(l => {
     const idx = run.pts.map((p, i) => i).filter(i => run.pts[i][0] >= l.t0 && (run.pts[i][0] < l.t1 || l === laps[laps.length - 1]))
     const tps = idx.map(i => {
@@ -163,7 +164,7 @@ ${l.avgHr ? `      <AverageHeartRateBpm><Value>${l.avgHr}</Value></AverageHeartR
       <Track>
 ${tps}
       </Track>
-      <Notes>${xml(lapName(l))}</Notes>
+      <Notes>${xml(lapName(l) + estimated(l))}</Notes>
     </Lap>`
   }).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -293,6 +294,71 @@ export function snapToTrack(run, lane = null, fit = fitTrack(run)) {
     return [p[0], Math.round(lat * 1e6) / 1e6, Math.round(lon * 1e6) / 1e6, p[3]]
   })
   return { ...run, pts, snapped: { lane: lane != null ? lane : 'watch', moved, rms: fit.rms } }
+}
+
+/* ---------- gaps ----------
+ * The watch can freeze the app for a while (e.g. behind a low battery message): seconds go
+ * missing in the middle of running. On a track the way between is known: along the lane from
+ * where you were to where you were next, plus whole laps. The number of laps is the one that
+ * fits your speed around the gap best. Give it a run that is snapped to the track.
+ * Returns the run with a point for each missing second and
+ *   filled: [{ t0, t1, dist, lap (index) }], gaps: [the same, not possible to fill]. */
+const GAP_MIN = 6
+export function fillGaps(run, lane = null, fit = fitTrack(run)) {
+  const pts = run.pts, filled = [], gaps = [], out = []
+  const h = TRACK.straight / 2
+  const lapOf = t => run.laps.findIndex(l => t >= l.t0 && t <= l.t1)
+  // metres along the lane, anticlockwise from the end of the straight at v < 0, and back
+  const along = (p, r) => {
+    const { u, v, rho } = trackFrame(fit.proj.toXY([p[1], p[2]]), fit), B = Math.PI * r
+    if (Math.abs(rho - fit.r) > 15) return null
+    if (u > h) return r * (Math.atan2(v, u - h) + Math.PI / 2)
+    if (u >= -h) return v > 0 ? B + (h - u) : 2 * B + TRACK.straight + (u + h)
+    const a = Math.atan2(v, u + h)
+    return B + TRACK.straight + r * ((a < 0 ? a + 2 * Math.PI : a) - Math.PI / 2)
+  }
+  const place = (d, r) => {
+    const B = Math.PI * r, L = 2 * B + 2 * TRACK.straight
+    d = ((d % L) + L) % L
+    let u, v
+    if (d < B) { const a = d / r - Math.PI / 2; u = h + r * Math.cos(a); v = r * Math.sin(a) }
+    else if (d < B + TRACK.straight) { u = h - (d - B); v = r }
+    else if (d < 2 * B + TRACK.straight) { const a = (d - B - TRACK.straight) / r + Math.PI / 2; u = -h + r * Math.cos(a); v = r * Math.sin(a) }
+    else { u = -h + (d - 2 * B - TRACK.straight); v = -r }
+    const c = Math.cos(fit.th), s = Math.sin(fit.th)
+    return fit.proj.toLL([fit.cx + u * c - v * s, fit.cy + u * s + v * c]).map(x => Math.round(x * 1e6) / 1e6)
+  }
+  // speed over up to 60 s without gaps, going from point i in direction dir; null under 15 s
+  const speed = (i, dir) => {
+    let d = 0, j = i
+    while (pts[j + dir] && pts[j + dir][1] != null && Math.abs(pts[j + dir][0] - pts[j][0]) <= 2 && Math.abs(pts[j + dir][0] - pts[i][0]) <= 60 && lapOf(pts[j + dir][0]) === lapOf(pts[i][0])) {
+      d += haversine([pts[j][1], pts[j][2]], [pts[j + dir][1], pts[j + dir][2]]); j += dir
+    }
+    const t = Math.abs(pts[j][0] - pts[i][0])
+    return t >= 15 ? { v: d / t, j } : null
+  }
+  for (let i = 0; i < pts.length; i++) {
+    out.push(pts[i])
+    const a = pts[i], b = pts[i + 1]
+    if (!b || a[1] == null || b[1] == null || b[0] - a[0] < GAP_MIN) continue
+    const lap = lapOf(a[0]), dt = b[0] - a[0]
+    if (lap < 0 || lap !== lapOf(b[0]) || !isMoving(run.laps[lap])) continue
+    const gap = { t0: a[0], t1: b[0], lap, dist: null }
+    const r = laneRadius(lane != null ? lane : laneAt(run, a[0])), L = 2 * Math.PI * r + 2 * TRACK.straight
+    const before = speed(i, -1), after = speed(i + 1, 1), known = [before, after].filter(Boolean)
+    const sa = fit && along(a, r), sb = fit && along(b, r)
+    if (!known.length || sa == null || sb == null || !fit) { gaps.push(gap); continue }
+    // which way round: from the last few seconds before (or after) the gap
+    const [p, q] = before ? [pts[Math.max(before.j, i - 8)], a] : [b, pts[Math.min(after.j, i + 9)]]
+    const step = along(q, r) - along(p, r), dir = (step > L / 2 ? step - L : step < -L / 2 ? step + L : step) < 0 ? -1 : 1
+    const want = known.reduce((x, k) => x + k.v, 0) / known.length * dt
+    const part = (((sb - sa) * dir) % L + L) % L
+    const dist = part + Math.max(0, Math.round((want - part) / L)) * L
+    if (want / dt < 1 || dist < want * 0.6 || dist > want * 1.5) { gaps.push(gap); continue }
+    for (let t = a[0] + 1; t < b[0]; t++) out.push([t, ...place(sa + dir * dist * (t - a[0]) / dt, r), 0])
+    filled.push({ ...gap, dist })
+  }
+  return { ...run, pts: out, filled, gaps }
 }
 
 /* ---------- history: a few hundred characters per session, to compare many of them ---------- */

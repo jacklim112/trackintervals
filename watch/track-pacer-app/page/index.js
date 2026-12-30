@@ -26,7 +26,7 @@
  * reopened.
  */
 import { createWidget, widget, prop, align, text_style } from '@zos/ui'
-import { Vibrator, Geolocation, HeartRate, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, VIBRATOR_SCENE_STRONG_REMINDER } from '@zos/sensor'
+import { Vibrator, Geolocation, HeartRate, Battery, VIBRATOR_SCENE_SHORT_STRONG, VIBRATOR_SCENE_DURATION, VIBRATOR_SCENE_STRONG_REMINDER } from '@zos/sensor'
 import { onKey, offKey, onGesture, offGesture, onDigitalCrown, offDigitalCrown, KEY_UP, KEY_DOWN, KEY_SELECT, KEY_HOME, KEY_SHORTCUT, KEY_BACK, KEY_EVENT_CLICK, KEY_EVENT_LONG_PRESS, GESTURE_UP, GESTURE_DOWN, GESTURE_LEFT, GESTURE_RIGHT } from '@zos/interaction'
 import { setPageBrightTime, resetPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, pausePalmScreenOff, resetPalmScreenOff, setWakeUpRelaunch, setBrightness, getBrightness, setAutoBrightness, getAutoBrightness } from '@zos/display'
 import { LocalStorage } from '@zos/storage'
@@ -45,6 +45,7 @@ const C = {
 const DEFAULT_CODE = '12x400@2:00r1:00'
 const MAX_PIPS = 40
 const GO_COUNT = 3
+const LOW_BATTERY = 30 // %, with GPS and a bright screen: say so before the start
 const BRIGHT = 85 // screen brightness while the app is open, %
 const SAVE_MS = 20000 // how often progress is saved between presses
 const CHUNK_PTS = 60 // recorded points per file
@@ -146,6 +147,15 @@ function livePace() {
   const t = (recent[recent.length - 1].at - recent[0].at) / 1000
   if (t < 2 || d / t < 1) return null // slower than 1 m/s: standing / walking
   return t / d * 1000
+}
+
+/* A low battery can end a session early, or freeze the app behind the watch's warning. */
+const battery = safe(() => new Battery())
+let battAt = -1e9, battNow = null
+function lowBattery() {
+  const now = Date.now()
+  if (now - battAt > 30000) { battAt = now; const v = safe(() => battery.getCurrent()); battNow = typeof v === 'number' ? v : null }
+  return battNow != null && battNow <= LOW_BATTERY ? battNow : null
 }
 
 /* ---------- screen on during a session ---------- */
@@ -1147,7 +1157,8 @@ Page(
       const gps = this.opt('record') ? (gpsReady() ? 'GPS ✓' : 'Finding GPS…') : 'Not recording'
       const L = st.phase === 'idle' ? this.laneText() : `Lane ${this.lane()}`
 
-      this.setText(st.w.tip, st.phase === 'idle' && dndOff() ? 'Tip: turn on Do Not Disturb' : '')
+      const low = st.phase === 'idle' ? lowBattery() : null
+      this.setText(st.w.tip, low != null ? `Battery ${low}%: charge first?` : st.phase === 'idle' && dndOff() ? 'Tip: turn on Do Not Disturb' : '', low != null ? C.rest : C.dim)
       if (st.phase === 'idle') {
         const shortShape = d.shape.length <= 14
         const rec = this.opt('record'), locked = !rec || gpsLocked()

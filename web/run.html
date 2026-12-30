@@ -125,6 +125,10 @@ textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid
       <div class="scroll"><table id="laps"></table></div>
       <p class="note" id="ownNote" hidden></p>
       <p class="note" id="gapNote" hidden></p>
+      <div id="fillBox" hidden>
+        <p class="note" id="fillNote"></p>
+        <label class="check"><input type="checkbox" id="fill" checked> Fill in the missing distance (estimate)</label>
+      </div>
       <p class="note">± is your time against the target for the rep. Distances are from GPS (snapped to your lane when on); rests are stationary, so they record heart rate only.</p>
     </section>
 
@@ -135,7 +139,7 @@ textarea { width: 100%; min-height: 90px; border-radius: 10px; border: 1px solid
 
 <script>/*__RUNFILE__*/</script>
 <script>
-const { unpackRun, lapStats, runToTCX, fitTrack, snapToTrack, laneRadius, laneLap, laneAt, lapName, cumulative, TRACK, levelDist, unpackHistory, sessionKind, sessionStats } = RunFile
+const { unpackRun, lapStats, runToTCX, fitTrack, snapToTrack, fillGaps, laneRadius, laneLap, laneAt, lapName, cumulative, TRACK, levelDist, unpackHistory, sessionKind, sessionStats } = RunFile
 const $ = id => document.getElementById(id)
 const fmt = (s, dec = 0) => {
   if (s == null || !isFinite(s)) return '–'
@@ -146,7 +150,7 @@ const fmt = (s, dec = 0) => {
 }
 const store = { get: k => { try { return localStorage.getItem(k) } catch (e) { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch (e) {} } }
 
-let run = null, fit = null, lane = 1, snap = true, history = []
+let run = null, fit = null, lane = 1, snap = true, fill = true, history = []
 
 function readHash() {
   const h = new URLSearchParams(location.hash.slice(1))
@@ -163,7 +167,14 @@ function readHash() {
   return true
 }
 
-function current() { return snap && fit ? snapToTrack(lane === 'watch' ? { ...run, lanes: laneSteps() } : run, lane === 'watch' ? null : lane, fit) : run }
+// what is shown and downloaded: on the lane when asked, and with missing stretches filled in
+function current() {
+  const r = snapped()
+  if (!snap || !fit) return r
+  const f = fillGaps(r, lane === 'watch' ? null : lane, fit)
+  return fill ? f : { ...r, canFill: f.filled }
+}
+function snapped() { return snap && fit ? snapToTrack(lane === 'watch' ? { ...run, lanes: laneSteps() } : run, lane === 'watch' ? null : lane, fit) : run }
 // lane changes as set on the watch, ignoring lanes held under 10 s (tapping through 8 → 7 → … → 2)
 function laneSteps() {
   const L = run.lanes || [], out = []
@@ -219,7 +230,7 @@ function render() {
       <td>${fmt(l.time, isRep ? 1 : 0)}</td>
       <td class="wide">${isRep ? fmt(target, 1) : ''}</td>
       <td class="${diff == null ? '' : Math.abs(diff) <= 1 ? 'good' : 'off'}">${diff == null ? '' : (diff > 0 ? '+' : diff < 0 ? '−' : '±') + Math.abs(diff).toFixed(1)}</td>
-      <td>${l.gpsDist && l.type !== 'rest' && l.type !== 'lead' ? Math.round(l.gpsDist) + ' m' : '–'}${isRep && repLane(l) > 1 ? `<small class="wide"> of ${Math.round(levelDist(l.dist, repLane(l)))}</small>` : ''}</td>
+      <td>${l.gpsDist && l.type !== 'rest' && l.type !== 'lead' ? ((r.filled || []).some(f => laps[f.lap] === l) ? '≈ ' : '') + Math.round(l.gpsDist) + ' m' : '–'}${isRep && repLane(l) > 1 ? `<small class="wide"> of ${Math.round(levelDist(l.dist, repLane(l)))}</small>` : ''}</td>
       <td>${per400 ? fmt(per400, 1) : ''}</td>
       <td>${l.avgHr || '–'}</td></tr>`
   }).join('')
@@ -229,6 +240,13 @@ function render() {
   const gaps = run.lanes ? reps.map(l => [l.n, run.pts.filter(p => p[0] >= l.t0 && p[0] < l.t1 && p[1] == null).length]).filter(g => g[1] >= 3) : []
   $('gapNote').hidden = !hasGps || !gaps.length
   $('gapNote').innerHTML = `<b>GPS dropped out:</b> ${gaps.map(([n, s]) => `rep ${n} for ${s} s`).join(', ')}. That distance is missing, so GPS and /400 m read low and slow there. The lap times are right.`
+
+  // the app was stopped by the watch while you were running
+  const parts = r.filled || r.canFill || []
+  $('fillBox').hidden = !parts.length
+  $('fillNote').innerHTML = `<b>The recording stopped for a while:</b> ${parts.map(f => `${lapName(run.laps[f.lap])} for ${fmt(f.t1 - f.t0)}`).join(', ')}. ` + (fill
+    ? `About <b>${Math.round(parts.reduce((a, f) => a + f.dist, 0))} m</b> is filled in along your lane, from where you were before and after and your pace. It is an estimate, also in the file for Strava.`
+    : 'The distance you ran in that time is missing.')
 
   drawMap(r)
 }
@@ -292,12 +310,13 @@ function drawMap(r) {
 const UA = navigator.userAgent
 const inApp = /; wv\)/.test(UA) || (/iPhone|iPad/.test(UA) && !/Safari\//.test(UA))
 
+const hasFill = () => (current().filled || []).length > 0
 function tcxFile() {
   const r = current()
   const name = `Track intervals${run.code ? ' ' + run.code : ''}`
   const blob = new Blob([runToTCX(r, { name })], { type: 'application/vnd.garmin.tcx+xml' })
   const d = new Date(run.start), p = n => String(n).padStart(2, '0')
-  return { blob, filename: `track-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.tcx` }
+  return { blob, filename: `track-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${(r.filled || []).length ? '-filled' : ''}.tcx` }
 }
 function download() {
   const { blob, filename } = tcxFile()
@@ -364,7 +383,7 @@ $('dl').addEventListener('click', download)
    upload page. A file already saved isn't saved again: Chrome would stop to ask about it. */
 const STRAVA = 'https://www.strava.com/upload/select'
 const zeppAndroid = inApp && /Android/.test(UA)
-const sentKey = () => `sent-${run.start}`
+const sentKey = () => `sent-${run.start}${hasFill() ? '-filled' : ''}` // a filled-in file is another file
 const markSent = () => store.set(sentKey(), '1')
 const chromeLink = () => `intent:${location.href}#Intent;package=com.android.chrome;action=android.intent.action.VIEW;end`
 function renderSend() {

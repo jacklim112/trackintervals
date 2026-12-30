@@ -40,6 +40,7 @@ export class Geolocation {
   getLatitude() { return sim.gps ? sim.gps[0] : undefined }
   getLongitude() { return sim.gps ? sim.gps[1] : undefined }
 }
+export class Battery { getCurrent() { return sim.battery == null ? 80 : sim.battery } }
 export class HeartRate {
   getCurrent() { return sim.hr }
   onCurrentChange() {}
