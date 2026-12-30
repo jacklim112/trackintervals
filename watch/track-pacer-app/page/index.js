@@ -22,7 +22,7 @@
  * confirms that it is stored.
  *
  * The screen stays on while the app is open, and may sleep after 10 minutes without a
- * touch outside a session (Zepp closes an app ~10 s after the screen goes off). Progress is saved every few seconds, so if the app is closed it carries on when
+ * touch outside a session (Zepp closes an app ~10 s after the screen goes off). Progress is saved as you go, so if the app is closed it carries on when
  * reopened.
  */
 import { createWidget, widget, prop, align, text_style } from '@zos/ui'
@@ -45,6 +45,9 @@ const C = {
 const DEFAULT_CODE = '12x400@2:00r1:00'
 const MAX_PIPS = 40
 const GO_COUNT = 3
+const SAVE_MS = 20000 // how often progress is saved between presses
+const CHUNK_PTS = 60 // recorded points per file
+const ptsFile = n => `session-pts-${n}.txt`
 const RESUME_MAX_MS = 4 * 3600 * 1000 // reopen within 4 h = carry on the session
 const IDLE_MS = 10 * 60 * 1000 // no session and no touch for 10 min = let the screen and GPS go off
 const CHUNK = 1800
@@ -104,8 +107,11 @@ const onGeo = () => safe(() => {
 })
 /* The watch may stop reporting changes (e.g. while you stand still in a rest) although it still
    has a position. Ask for it, so the first metres of the next rep aren't lost. */
+let polledAt = 0
 function pollGeo() {
-  if (!sensorsOn || Date.now() - fix.at < 1500) return
+  const now = Date.now()
+  if (!sensorsOn || now - fix.at < 1500 || now - polledAt < 1000) return
+  polledAt = now
   safe(() => {
     if (geo.getStatus() !== 'A') return
     const lat = geo.getLatitude({ format: 'DD' }), lon = geo.getLongitude({ format: 'DD' })
@@ -189,12 +195,14 @@ function loadConfig() {
   const settings = { ...DEFAULT_SETTINGS, lane: 1, repEnd: 'lap', ...readJSON('settings', {}) }
   return { code, settings }
 }
+let described = null // the last answer: this is asked 10 times a second
 function describe(blocks) {
+  if (described && described.blocks === blocks) return described
   const t = totals(blocks)
   const allSame = blocks.every(b => b.pace === blocks[0].pace)
   const shape = blocks.length === 1 ? `${blocks[0].reps} × ${blocks[0].dist} m` : blocks.map(b => (b.reps > 1 ? `${b.reps}×` : '') + b.dist).join(' · ')
   const pace = allSame ? `@ ${fmtPace(blocks[0].pace * 0.4)}/400 · ${fmtPace(blocks[0].pace)}/km` : 'mixed paces'
-  return { shape, pace, total: `${(t.dist / 1000).toFixed(1)} km · ~${fmt(t.total)}` }
+  return described = { blocks, shape, pace, total: `${(t.dist / 1000).toFixed(1)} km · ~${fmt(t.total)}` }
 }
 // top button = Play / Pause, bottom button = Lap
 /* Amazfit Balance: the top button is the crown. Pressing it sends SELECT/HOME; turning it
@@ -210,7 +218,7 @@ Page(
       blocks: null, settings: null, code: DEFAULT_CODE, error: '', view: 'main',
       phase: 'idle', // idle | warmup | intervals | cdPrompt | cooldown | done
       t0: 0, phaseAt: 0, runner: null, held: false, heldAt: 0, heldTotal: 0,
-      laps: [], lapKey: null, lanes: [], pts: [], lastSec: -1, lastSave: 0, lastPtsSave: 0,
+      laps: [], lapKey: null, lanes: [], pts: [], lastSec: -1, lastSave: 0, lastPtsSave: 0, dirty: false, dueAt: 0, chunk: { n: 0, from: 0 },
       lapDist: 0, lapPrev: null, lapT0: 0,
       flash: null, note: null, send: null, summary: null,
       tail: null, lagSum: 0, lagN: 0, // recording: see track()
@@ -555,7 +563,7 @@ Page(
           st.note = { text: `Rep ${s.n}: ${fmt(s.dur, 1)} (${diff < 0 ? '−' : '+'}${Math.abs(diff).toFixed(1)} s)`, until: now + 4000 }
           this.handle(evs)
           this.loop() // moves on to the rest, or the cool-down / end after the last rep
-          this.saveSession(true)
+          this.saveSoon()
           return
         }
         if (R.paused) R.resume(now)
@@ -589,7 +597,7 @@ Page(
       buzz('tick')
       st.note = { text: 'Lap undone', until: now + 3000 }
       this.loop()
-      this.saveSession(true)
+      this.saveSoon()
     },
     moreRest() {
       const st = this.state, now = Date.now(), R = st.runner
@@ -598,7 +606,7 @@ Page(
       R.addRest(15, now)
       buzz('tick')
       st.note = { text: '+15 s of rest', until: now + 1500 }
-      this.saveSession(true)
+      this.saveSoon()
       this.render()
     },
     togglePause() {
@@ -609,7 +617,7 @@ Page(
         if (st.held) { st.heldTotal += now - st.heldAt; st.held = false } else { st.held = true; st.heldAt = now }
       } else return
       buzz('tick')
-      this.saveSession(true)
+      this.saveSoon()
       this.render()
     },
 
@@ -634,7 +642,7 @@ Page(
       if (byHand && last && t - last[0] < 10) { last[1] = lane; if (st.lanes.length > 1) last[0] = t } else st.lanes.push([t, lane])
       const prev = st.lanes[st.lanes.length - 2]
       if (prev && prev[1] === lane) st.lanes.pop()
-      this.saveSession(true)
+      this.saveSoon()
     },
     toggleOpt(k) {
       this.setSetting(k, !this.opt(k))
@@ -670,7 +678,7 @@ Page(
         st.code = encodeWorkout(st.blocks)
       } else { this.handle(st.runner.tick(Date.now())); st.runner.shiftPace(d) }
       buzz('tick')
-      this.saveSession(true)
+      this.saveSoon()
       this.render()
     },
     pickPreset() { return PRESETS[this.state.pick.i] || PRESETS[0] },
@@ -704,16 +712,16 @@ Page(
       st.t0 = now; st.laps = []; st.lapKey = null; st.pts = []; st.lastSec = -1; st.summary = null; st.send = null
       st.tail = null; st.lagSum = 0; st.lagN = 0; st.later = null
       st.lanes = [[0, this.lane(this.opt('warmup') ? 'laneWarm' : 'lane')]]; st.undo = []; st.spare = []; st.reps = []; st.lapDist = 0; st.lapPrev = null; st.lapT0 = 0
-      st.held = false; st.heldTotal = 0
+      st.held = false; st.heldTotal = 0; st.chunk = { n: 0, from: 0 }; st.lastPtsSave = now
       if (this.opt('record')) sensorsStart()
       screenOn(true)
       if (this.opt('warmup')) { this.setPhase('warmup'); buzz('go') } else this.startIntervals(now)
-      this.saveSession(true)
+      this.saveSoon()
       this.render()
     },
     setPhase(p) {
       const st = this.state
-      st.phase = p; st.phaseAt = Date.now(); st.held = false; st.heldTotal = 0
+      st.phase = p; st.phaseAt = Date.now(); st.dirty = true; st.held = false; st.heldTotal = 0
       const last = st.lanes[st.lanes.length - 1]
       if (this.active() && last && last[1] !== this.lane()) this.logLane() // the next part has its own lane
     },
@@ -724,10 +732,10 @@ Page(
       st.runner.start(at != null ? at : now)
       if (goIn) st.runner.goNow(now, goIn)
       this.handle(st.runner.tick(now))
-      this.saveSession(true)
+      this.saveSoon()
       this.render()
     },
-    startCooldown() { this.setPhase('cooldown'); buzz('go'); this.saveSession(true); this.render() },
+    startCooldown() { this.setPhase('cooldown'); buzz('go'); this.saveSoon(); this.render() },
 
     /* `at` (optional): the session really ended then, e.g. it was left on "INTERVALS DONE". */
     finish(at) {
@@ -764,6 +772,8 @@ Page(
     clearSession() {
       safe(() => storage.removeItem('session'))
       safe(() => rmSync({ path: 'session-pts.txt' }))
+      for (let n = this.state.chunk.n; n >= 0; n--) safe(() => rmSync({ path: ptsFile(n) }))
+      this.state.chunk = { n: 0, from: 0 }
     },
 
     /* ---------- finished runs: kept on the watch until the phone has stored them ---------- */
@@ -860,13 +870,13 @@ Page(
       const sec = Math.floor(t), last = st.pts[st.pts.length - 1]
       if (info && info.key !== st.lapKey) {
         // the moment the part began, not the screen tick that noticed it
-        const at = st.phase === 'intervals' && R && !R.done && R.vt < 1 ? t - R.vt : t
+        const at = st.phase === 'intervals' && R && !R.done ? Math.max(st.lapT0, t - R.vt) : t
         this.closeLap(at)
         const prev = st.laps[st.laps.length - 1]
         if (prev && prev.t1 - prev.t0 < 1) st.laps.pop() // e.g. cool-down pressed as the last rep ends
         const { key, ...lap } = info
         st.laps.push({ ...lap, t0: Math.round(at * 10) / 10 })
-        st.lapKey = key
+        st.lapKey = key; st.dirty = true
         st.lapDist = 0; st.lapPrev = null; st.lapT0 = at
       }
       if (moving && !st.moving) {
@@ -895,27 +905,61 @@ Page(
     },
 
     /* ---------- save / restore (the watch may close the app) ---------- */
-    saveSession(force) {
+    /* Writing to storage freezes the app until it is done, so: small pieces only (never the whole
+       run again), one per loop, after drawing, and never just before a cue or over a number. */
+    saveSoon() { this.state.dirty = true },
+    saveSession() {
       const st = this.state, now = Date.now()
       if (!this.active()) return
-      if (!force && now - st.lastSave < 3000) return
-      st.lastSave = now
+      const state = st.dirty || now - st.lastSave >= SAVE_MS, pts = now - st.lastPtsSave >= SAVE_MS
+      if (!state && !pts) { st.dueAt = 0; return }
+      if (!st.dueAt) st.dueAt = now
+      const next = st.phase === 'intervals' && st.runner ? st.runner.nextEventIn() : null
+      const quiet = (next == null || next > 2.5) && !(st.flash && now < st.flash.until)
+      if (!quiet && now - st.dueAt < SAVE_MS) return
+      st.dueAt = 0
+      if (state) this.saveState(); else this.savePts()
+    },
+    saveState() {
+      const st = this.state, now = Date.now()
+      if (!this.active()) return
+      st.lastSave = now; st.dirty = false
       safe(() => storage.setItem('session', JSON.stringify({
         savedAt: now, code: st.code, lagSum: st.lagSum, lagN: st.lagN, phase: st.phase, phaseAt: st.phaseAt, t0: st.t0, laps: st.laps, lapKey: st.lapKey, lanes: st.lanes,
         held: st.held, heldAt: st.heldAt, heldTotal: st.heldTotal, lastSec: st.lastSec, lapDist: st.lapDist, lapT0: st.lapT0,
         runner: st.runner ? st.runner.save() : null,
       })))
-      if (force || now - st.lastPtsSave > 20000) {
-        st.lastPtsSave = now
-        writeFile('session-pts.txt', packRun({ pts: st.pts }))
+    },
+    /* The recorded points go into numbered files of a minute each. Only the last file is written
+       again; a full one is left alone once an undo can't change its points any more. */
+    savePts() {
+      const st = this.state, c = st.chunk
+      if (!this.active()) return
+      st.lastPtsSave = Date.now()
+      if (!st.pts.length) return
+      const put = pts => { try { writeFileSync({ path: ptsFile(c.n), data: packRun({ t0: st.t0, pts }), options: { encoding: 'utf8' } }); return true } catch (e) { return false } }
+      const full = () => { const p = st.pts[c.from + CHUNK_PTS - 1]; return p && p[0] < st.lastSec - UNDO_MS / 1000 - 5 }
+      while (full()) { if (!put(st.pts.slice(c.from, c.from + CHUNK_PTS))) return; c.from += CHUNK_PTS; c.n++ }
+      put(st.pts.slice(c.from))
+    },
+    /* The points of the session that began at t0, and where to go on writing them. */
+    readPts(t0) {
+      const st = this.state, pts = []
+      st.chunk = { n: 0, from: 0 }
+      const old = safe(() => unpackRun(readFile('session-pts.txt')).pts) // version 0.6.2 and older: one file
+      if (old && old.length) return old
+      for (let n = 0; ; n++) {
+        const part = safe(() => unpackRun(readFile(ptsFile(n))))
+        if (!part || part.t0 !== t0) return pts
+        st.chunk = { n, from: pts.length }
+        for (const p of part.pts) pts.push(p)
       }
     },
     restoreSession() {
       const st = this.state
       const s = readJSON('session', null)
       if (!s) return false
-      const p = readFile('session-pts.txt')
-      const pts = (p && safe(() => unpackRun(p).pts)) || []
+      const pts = this.readPts(s.t0)
       if (Date.now() - s.savedAt > RESUME_MAX_MS) {
         // too old to carry on: keep what was recorded, up to when the app closed
         const laps = s.laps || [], last = laps[laps.length - 1]
@@ -930,9 +974,10 @@ Page(
       if (s.code) safe(() => { st.blocks = decodeWorkout(s.code); st.code = s.code })
       Object.assign(st, {
         phase: s.phase, phaseAt: s.phaseAt, t0: s.t0, laps: s.laps, lapKey: s.lapKey, lanes: s.lanes || [], held: s.held, heldAt: s.heldAt,
-        heldTotal: s.heldTotal, lastSec: s.lastSec, lapDist: s.lapDist || 0, lapT0: s.lapT0 || 0, lapPrev: null,
+        heldTotal: s.heldTotal, lastSec: Math.max(s.lastSec, pts.length ? pts[pts.length - 1][0] : -1), lapDist: s.lapDist || 0, lapT0: s.lapT0 || 0, lapPrev: null,
         lagSum: s.lagSum || 0, lagN: s.lagN || 0, pts,
       })
+      if (safe(() => readFileSync({ path: 'session-pts.txt', options: { encoding: 'utf8' } }))) { this.savePts(); safe(() => rmSync({ path: 'session-pts.txt' })) } // from an older version
       if (s.runner) st.runner = createRunner(st.blocks, st.settings).load(s.runner)
       if (this.opt('record')) sensorsStart()
       screenOn(true)
@@ -953,9 +998,9 @@ Page(
       if (st.phase === 'cdPrompt' && now - Math.max(st.phaseAt, st.touchedAt) > IDLE_MS) { this.finish(st.phaseAt); return }
       if (!this.active() && !st.asleep && now - st.touchedAt > IDLE_MS && !(st.job && st.job.busy)) { st.asleep = true; sensorsStop(); screenOn(false) }
       this.track(now)
-      this.saveSession()
       this.render()
       this.scheduleCue()
+      this.saveSession()
     },
     /* The loop runs every 100 ms; when a cue is due sooner than that, wake up exactly on it. */
     scheduleCue() {
@@ -965,16 +1010,18 @@ Page(
       if (dt != null && dt < 0.11) st.precise = setTimeout(() => this.loop(), Math.max(0, Math.ceil(dt * 1000)))
     },
 
+    /* After a hiccup several cues can be due at once: only the newest counts. An old number is
+       wrong by now, so it is dropped; a GO or a mark is still worth having a little late. */
     handle(events) {
-      const st = this.state
-      for (const ev of events) {
-        if (ev.stale) continue
-        if (ev.kind === 'count') { buzz('count'); st.flash = { text: String(ev.k), until: Date.now() + 850 } }
-        else if (ev.kind === 'mark') { buzz('mark'); st.flash = { text: `${ev.d}`, until: Date.now() + 1000 } }
-        else if (ev.kind === 'finish') { buzz('finish'); st.flash = { text: `${ev.d}`, until: Date.now() + 1500 } }
-        else if (ev.kind === 'go') { buzz('go'); st.flash = { text: 'GO', until: Date.now() + 1000 } }
-        else if (ev.kind === 'ten' || ev.kind === 'ready') buzz(ev.kind)
-      }
+      const st = this.state, now = Date.now()
+      const ok = events.filter(ev => ev.late <= ({ count: 0.7, mark: 3, finish: 3, go: 3, ready: 3, ten: 1.5 }[ev.kind] || 0))
+      const ev = ok[ok.length - 1]
+      if (!ev) return
+      buzz(ev.kind)
+      if (ev.kind === 'count') st.flash = { text: String(ev.k), until: now + 850 }
+      else if (ev.kind === 'mark') st.flash = { text: `${ev.d}`, until: now + 1000 }
+      else if (ev.kind === 'finish') st.flash = { text: `${ev.d}`, until: now + 1500 }
+      else if (ev.kind === 'go') st.flash = { text: 'GO', until: now + 1000 }
     },
 
     /* ---------- screen ---------- */
@@ -989,7 +1036,7 @@ Page(
     setLabel(wd, text) { if (wd._label !== text) { wd._label = text; wd.setProperty(prop.TEXT, text) } },
     setVis(wd, on) { on = !!on; if (wd._vis !== on) { wd._vis = on; wd.setProperty(prop.VISIBLE, on) } },
     setRing(p, color, start = -90) {
-      const ring = this.state.w.ring, end = Math.round(start + Math.max(0, Math.min(1, p)) * 360)
+      const ring = this.state.w.ring, end = start + (p >= 1 ? 360 : Math.floor(Math.max(0, p) * 120) * 3) // in steps of 3°
       if (ring._end === end && ring._color === color && ring._start === start) return
       ring._end = end; ring._color = color; ring._start = start
       ring.setProperty(prop.MORE, { start_angle: start, end_angle: end, color })
@@ -1150,7 +1197,7 @@ Page(
       } else if (v.type === 'rep') {
         this.texts(top, R.paused ? 'PAUSED' : note || `RUN · ${fmtPace(rep.pace * 0.4)}/400`, R.paused ? C.rest : C.pacer,
           flashing ? st.flash.text : fmt(v.vt), flashing ? C.pacer : C.ink,
-          v.nextMark ? `${v.nextMark.d} m at ${fmt(v.nextMark.t, v.nextMark.t % 1 ? 1 : 0)}` : 'Finish', `Ghost ${Math.floor(v.ghost)} m · ${L}`)
+          v.nextMark ? `${v.nextMark.d} m at ${fmt(v.nextMark.t, v.nextMark.t % 1 ? 1 : 0)}` : 'Finish', `Ghost ${Math.floor(Math.min(rep.dist, Math.floor(v.vt + 0.05) / rep.spm))} m · ${L}`)
         this.setRing(v.progress, C.pacer)
         this.buttons('two', R.paused ? 'Resume' : 'Pause', null)
       } else {
@@ -1175,6 +1222,9 @@ Page(
       const marks = s ? s.marks.filter(m => m.d < s.dist - 1e-6) : []
       const show = marks.length <= MAX_PIPS
       const next = v && v.nextMark
+      const key = show && marks.length ? `${R.i} ${s.pace} ${next ? next.d : 'end'} ${!!next && next.t - v.vt <= 5}` : ''
+      if (st.pipKey === key) return
+      st.pipKey = key
       W.pips.forEach((c, i) => {
         const m = show ? marks[i] : null
         this.setVis(c, !!m)
@@ -1201,7 +1251,7 @@ Page(
       const st = this.state
       clearInterval(st.timer)
       clearTimeout(st.precise)
-      this.saveSession(true)
+      this.saveState(); this.savePts()
       safe(() => offKey())
       safe(() => offGesture())
       safe(() => offDigitalCrown())

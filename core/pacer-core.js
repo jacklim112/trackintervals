@@ -317,7 +317,7 @@ export function createRunner(blocks, settings = {}) {
           ev.done = true
           // held rest: the rep won't start yet, so "go" becomes "ready"
           const kind = ev.kind === 'go' && s.type === 'rest' && isWaiting(s) ? 'ready' : ev.kind
-          out.push({ ...ev, kind, seg: s, segIndex: R.i, stale: R.vt - ev.t > 1.5 })
+          out.push({ ...ev, kind, seg: s, segIndex: R.i, late: R.vt - ev.t, stale: R.vt - ev.t > 1.5 })
         }
       }
       if (!isWaiting(s) && !isOpen(s) && R.vt >= s.dur - EPS) {
@@ -338,8 +338,9 @@ export function createRunner(blocks, settings = {}) {
     i: R.i, vt: R.vt, last: R.last, paused: R.paused, done: R.done, running: R.running,
     durs: segs.map(s => s.dur),
     paces: segs.map(s => s.pace || 0), // changed on the way, perhaps
-    forced: [...R.forced].map(s => ({ i: segs.indexOf(s), events: plain(s) })),
-    cur: segs[R.i] && !R.forced.has(segs[R.i]) ? plain(segs[R.i]) : null, // its cues moved if the rest was made longer
+    // only what is still needed: with every finished rep in here, saving got slower rep by rep
+    forced: [...R.forced].map(s => ({ i: segs.indexOf(s), s })).filter(f => f.i >= R.i).map(f => ({ i: f.i, events: plain(f.s) })),
+    cur: segs[R.i] && segs[R.i].type === 'rest' && !R.forced.has(segs[R.i]) ? plain(segs[R.i]) : null, // its cues moved if the rest was made longer
   })
   R.load = snap => {
     Object.assign(R, { i: snap.i, vt: snap.vt, last: snap.last, paused: snap.paused, done: snap.done, running: snap.running })

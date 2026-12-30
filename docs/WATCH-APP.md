@@ -88,7 +88,7 @@ A workout or lane chosen on the watch stays until you change it again on the wat
 - **Full brightness:** the app sets the screen to 100% while it is open and puts your own brightness setting back when it closes or goes to sleep. Turn this off on the phone: "Full screen brightness while the app is open".
 - **The screen stays on** during a session, however long. Before a session or after it, 10 minutes without a touch lets the screen and GPS go off to save the battery; any button, tap or swipe brings them back.
 - **Notifications:** Zepp OS doesn't let an app turn on Do Not Disturb, only read it. While it's off, the start screen shows "Tip: turn on Do Not Disturb". Swipe down from the watch face to the control centre and tap the moon before you start.
-- During a session Zepp OS closes apps about 10 s after the screen goes off. Progress is saved every few seconds; if the app is closed anyway, it carries on when reopened. After more than 4 hours it saves that run instead and sends it to the phone.
+- During a session Zepp OS closes apps about 10 s after the screen goes off. Progress is saved after every press and every 20 s, in small pieces and never just before a cue, so saving does not hold up the countdown; if the app is closed anyway, it carries on when reopened. After more than 4 hours it saves that run instead and sends it to the phone.
 - **Turn recording off** in settings (Record GPS + heart rate: Off) to use the app only for the cues, for example next to a phone that records.
 
 ## Getting the run onto Strava

@@ -1010,3 +1010,93 @@ test('GPS that stops reporting changes while you stand still: the next rep is re
   assert.equal(run.pts.filter(p => p[0] > rep.t0 && p[0] < rep.t1 && p[1] == null).length, 0)
   assert.ok(lapStats(run).pop().gpsDist > 195, `${lapStats(run).pop().gpsDist}`)
 })
+
+/* On the watch, writing to storage stops everything until it is done. In a real 12 x 400 m
+   session this grew to 1 s every 3 s and 4 s every 20 s: numbers were skipped and seconds lost.
+   Here a write takes about as long as it did there (0.18 ms per character). */
+async function longSession(onWrite) {
+  const w = await boot({ settings: { repEnd: 'lap' }, code: '12x400@2:00r1:00' })
+  w.writes = []
+  w.sim.onWrite = (name, size) => {
+    w.writes.push({ at: w.clock.now, name, size, next: w.page.state.phase === 'intervals' ? w.page.state.runner.nextEventIn() : null })
+    w.clock.now += Math.round(size * 0.18)
+  }
+  const t0 = w.clock.now
+  w.gpsFn = now => lane2((now - t0) / 1000 * LAP2 / 120)
+  w.press('SELECT'); w.run(570_000)
+  w.press('SHORTCUT')
+  w.shown = [] // every number shown in the last 5 s before a mark
+  let was = null
+  const S = w.page.state
+  const go = ms => { const end = w.clock.now + ms; while (w.clock.now < end) { w.run(50); const b = w.text('big'); if (b !== was && /^[1-5]$/.test(b)) w.shown.push(b); was = b } }
+  go(3000)
+  for (let i = 0; i < 12; i++) {
+    go(120_000 - 300 - S.runner.vt * 1000)
+    w.press('SHORTCUT')
+    if (i < 11) while (S.runner.current().type === 'rest') go(50)
+  }
+  go(5000)
+  return w
+}
+test('a long session does not slow down: small writes, no lost seconds, no skipped numbers', async () => {
+  const w = await longSession(), pts = w.page.state.pts
+  let lost = 0
+  for (let i = 1; i < pts.length; i++) lost += pts[i][0] - pts[i - 1][0] - 1
+  const size = (a, b) => Math.max(...w.writes.filter(x => x.at >= w.page.state.t0 + a * 60_000 && x.at < w.page.state.t0 + b * 60_000).map(x => x.size))
+  const text = w.shown.join('')
+  if (process.env.REPORT) console.log(`REPORT lost ${lost} s of ${pts[pts.length - 1][0]}; biggest write min 5-10: ${size(5, 10)}, min 40-45: ${size(40, 45)}; writes ${w.writes.length}; full countdowns ${text.split('54321').length - 1}; leftovers "${text.split('54321').join('')}"`)
+  assert.ok(lost <= 3, `${lost} s lost`)
+  assert.ok(size(40, 45) < 5000, `${size(40, 45)}`)
+  assert.equal(text.split('54321').join(''), '321', 'only the 3-2-1 after the warm-up is short')
+  assert.equal(text.split('54321').length - 1, 12 * 4 + 11 - 0)
+  assert.deepEqual(w.writes.filter(x => x.next != null && x.next < 2.5), [], 'never just before a cue')
+})
+
+test('the app is killed late in a long session: everything recorded is still there', async () => {
+  const w = await longSession(), n = w.page.state.pts.length
+  w.run(25_000)
+  const w2 = await boot({ carry: w, settings: { repEnd: 'lap' }, code: '12x400@2:00r1:00' })
+  const pts = w2.page.state.pts
+  assert.equal(w2.page.state.phase, 'cdPrompt')
+  assert.ok(pts.length >= n - 1, `${pts.length} of ${n}`)
+  assert.equal(pts.every((p, i) => !i || p[0] > pts[i - 1][0]), true, "in order, nothing twice")
+  const kept = pts.length
+  w2.run(60_000) // goes on writing where it was
+  const w3 = await boot({ carry: w2, settings: { repEnd: 'lap' }, code: '12x400@2:00r1:00' })
+  assert.ok(w3.page.state.pts.length > kept + 35)
+  w3.press('SHORTCUT'); w3.run(30_000); w3.press('SHORTCUT'); await flush()
+  assert.equal(phoneRuns(w3)[0].laps.filter(l => l.type === 'rep').length, 12)
+  assert.deepEqual([...w3.sim.files.keys()].filter(k => /session-pts/.test(k)), [], 'cleaned up')
+})
+
+test('a session saved by an older version carries on after the update', async () => {
+  const w = await boot({ settings: SHORT })
+  w.gpsFn = now => lane2(now / 1000 * 3.3)
+  w.press('SELECT'); w.run(100_000); w.page.onDestroy()
+  const pts = w.page.state.pts
+  for (const k of [...w.sim.files.keys()]) if (/session-pts/.test(k)) w.sim.files.delete(k)
+  w.sim.files.set('session-pts.txt', packRun({ pts }))
+  const w2 = await boot({ carry: w, settings: SHORT })
+  const kept = pts.length
+  assert.equal(w2.page.state.pts.length, kept)
+  assert.equal(w2.sim.files.has('session-pts.txt'), false)
+  w2.run(30_000)
+  const w3 = await boot({ carry: w2, settings: SHORT })
+  assert.ok(w3.page.state.pts.length > kept + 8)
+})
+
+test('a frozen screen: the newest number counts, a late GO still comes, the rep starts on time', async () => {
+  const w = await boot({ settings: SHORT })
+  w.press('SELECT')
+  const S = w.page.state, to = left => { while (S.runner.nextEventIn() == null || S.runner.current().type !== 'rest' || S.runner.current().dur - S.runner.vt > left) w.run(50) }
+  to(5.5)
+  let n = w.sim.buzzes.length
+  w.clock.now += 2700; w.run(50) // 5, 4 and 3 are due at once
+  assert.equal(w.text('big'), '3'); assert.equal(w.sim.buzzes.length, n + 1)
+  n = w.sim.buzzes.length
+  w.clock.now += 4600; w.run(50) // over GO, 1.9 s late
+  assert.equal(w.text('big'), 'GO'); assert.equal(w.sim.buzzes.length, n + 1)
+  const rep = S.laps[S.laps.length - 1], rest = S.laps[S.laps.length - 2]
+  assert.equal(rep.type, 'rep')
+  assert.ok(Math.abs(rep.t0 - rest.t0 - 60) < 0.2, `${rep.t0 - rest.t0}`)
+})

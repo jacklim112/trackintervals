@@ -71,7 +71,7 @@ export function resetPalmScreenOff() {}
 export function setWakeUpRelaunch({ relaunch }) { sim.screen.relaunch = relaunch }
 
 /* @zos/fs */
-export function writeFileSync({ path, data }) { sim.files.set(path, data) }
+export function writeFileSync({ path, data }) { sim.files.set(path, data); if (sim.onWrite) sim.onWrite(path, data.length) }
 export function readFileSync({ path }) { if (!sim.files.has(path)) throw new Error('no file'); return sim.files.get(path) }
 export function rmSync({ path }) { sim.files.delete(path) }
 
@@ -88,7 +88,7 @@ export function getSportData(opts, cb) {
 /* @zos/storage */
 export class LocalStorage {
   getItem(k, d) { return sim.storage.has(k) ? sim.storage.get(k) : d }
-  setItem(k, v) { sim.storage.set(k, v) }
+  setItem(k, v) { sim.storage.set(k, v); if (sim.onWrite) sim.onWrite(k, v.length) }
   removeItem(k) { sim.storage.delete(k) }
   clear() { sim.storage.clear() }
 }
