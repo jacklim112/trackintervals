@@ -977,15 +977,15 @@ test('pace changed in the warm-up counts from rep 1, for that session only', asy
   assert.equal(w.page.state.code, '2x400@2:00r1:00')
 })
 
-test('full brightness while the app is open; the watch gets its own setting back', async () => {
+test('bright screen while the app is open; the watch gets its own setting back', async () => {
   const w = await boot({ settings: SHORT }), now = () => [w.sim.screen.auto, w.sim.screen.level].join()
-  assert.equal(now(), 'false,100')
+  assert.equal(now(), 'false,85')
   w.press('SELECT'); w.run(12_000); w.press('SELECT', 'long'); await flush()
-  assert.equal(now(), 'false,100')
+  assert.equal(now(), 'false,85')
   w.run(11 * 60_000, 500) // left alone: asleep
   assert.equal(now(), 'true,30')
   w.swipe('up')
-  assert.equal(now(), 'false,100')
+  assert.equal(now(), 'false,85')
   w.page.onDestroy()
   assert.equal(now(), 'true,30')
   // killed without a goodbye: the next opening still knows the original

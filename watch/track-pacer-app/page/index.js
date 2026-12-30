@@ -45,6 +45,7 @@ const C = {
 const DEFAULT_CODE = '12x400@2:00r1:00'
 const MAX_PIPS = 40
 const GO_COUNT = 3
+const BRIGHT = 85 // screen brightness while the app is open, %
 const SAVE_MS = 20000 // how often progress is saved between presses
 const CHUNK_PTS = 60 // recorded points per file
 const ptsFile = n => `session-pts-${n}.txt`
@@ -156,7 +157,7 @@ function dndOff() {
   return !dndOn
 }
 
-/* Full brightness while the app is in use. This changes the watch's own setting, so what it was
+/* A bright screen while the app is in use. This changes the watch's own setting, so what it was
    is kept in storage (also in case the app is killed) and put back afterwards. */
 function fullBright(on) {
   let was = readJSON('brightWas', null)
@@ -167,7 +168,7 @@ function fullBright(on) {
       safe(() => storage.setItem('brightWas', JSON.stringify(was)))
     }
     safe(() => setAutoBrightness({ autoBright: false }))
-    safe(() => setBrightness({ brightness: 100 }))
+    safe(() => setBrightness({ brightness: BRIGHT }))
   } else if (was) {
     safe(() => setBrightness({ brightness: was.level }))
     safe(() => setAutoBrightness({ autoBright: !!was.auto }))
